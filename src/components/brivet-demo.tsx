@@ -554,10 +554,10 @@ export function BrivetDemo() {
 
   return (
     <GpsProvider onPointCaptured={handleLocationCaptured}>
-      <div className="min-h-screen bg-[#f1f5f9] text-[#1e293b]">
+      <div className="min-h-screen bg-[#f1f5f9] pb-[env(safe-area-inset-bottom)] text-[#1e293b]">
         {/* Sticky Navy Top Header */}
         <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0f1f38] text-white shadow-sm">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sm:px-6">
             <div className="flex items-center gap-3">
               {viewMode === "admin" && (
                 <button
@@ -715,7 +715,7 @@ export function BrivetDemo() {
           </div>
         ) : demoState && viewMode === "employee" ? (
           /* ================= EMPLOYEE VIEW ================= */
-          <div className="mx-auto max-w-2xl px-4 pt-5 pb-24">
+          <div className="mx-auto max-w-2xl px-4 pt-5 pb-[max(6rem,calc(4.5rem+env(safe-area-inset-bottom)))]">
             {/* Employee Switcher */}
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
               <div>
