@@ -186,7 +186,6 @@ function ActiveGpsHeaderPill({ onOpen }: { onOpen: () => void }) {
 export function BrivetDemo() {
   const [authReady, setAuthReady] = useState(false);
   const [session, setSession] = useState<AuthSession | null>(null);
-  const [viewMode, setViewMode] = useState<ViewMode>("employee");
   const [employeeTab, setEmployeeTab] = useState<EmployeeTab>("home");
   const [adminTab, setAdminTab] = useState<AdminTab>("dashboard");
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -265,7 +264,6 @@ export function BrivetDemo() {
     const stored = getStoredSession();
     if (stored) {
       setSession(stored);
-      setViewMode(stored.user.role === "admin" ? "admin" : "employee");
       void loadData();
     } else {
       setLoading(false);
@@ -282,6 +280,7 @@ export function BrivetDemo() {
   }, [queue]);
 
   const isAdmin = session?.user.role === "admin";
+  const viewMode: ViewMode = isAdmin ? "admin" : "employee";
   const activeEmployee = useMemo(() => session?.user ?? null, [session]);
 
   const employeeOpenShift = useMemo(() => {
@@ -633,7 +632,6 @@ export function BrivetDemo() {
       <LoginScreen
         onAuthenticated={(newSession) => {
           setSession(newSession);
-          setViewMode(newSession.user.role === "admin" ? "admin" : "employee");
           void loadData();
         }}
       />
@@ -688,12 +686,13 @@ export function BrivetDemo() {
 
   const headerActions = (
     <div className="flex flex-wrap items-center gap-2">
-      <ActiveGpsHeaderPill
-        onOpen={() => {
-          setViewMode("employee");
-          setEmployeeTab("home");
-        }}
-      />
+      {!isAdmin && (
+        <ActiveGpsHeaderPill
+          onOpen={() => {
+            setEmployeeTab("home");
+          }}
+        />
+      )}
       <Button
         type="button"
         variant={simulateOffline ? "secondary" : "outline"}
@@ -714,35 +713,6 @@ export function BrivetDemo() {
           </>
         )}
       </Button>
-
-      {isAdmin && (
-        <div className="inline-flex h-8 items-center rounded-md border bg-muted p-0.5">
-          <button
-            type="button"
-            onClick={() => setViewMode("employee")}
-            className={cn(
-              "h-full rounded-[5px] px-2.5 text-xs font-medium transition-all cursor-pointer",
-              viewMode === "employee"
-                ? "bg-background text-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            Employee
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode("admin")}
-            className={cn(
-              "h-full rounded-[5px] px-2.5 text-xs font-medium transition-all cursor-pointer",
-              viewMode === "admin"
-                ? "bg-background text-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            Admin
-          </button>
-        </div>
-      )}
 
       <Button
         type="button"
