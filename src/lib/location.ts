@@ -1,5 +1,11 @@
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { Geolocation, type Position } from "@capacitor/geolocation";
+import type {
+  BackgroundGeolocationPlugin,
+  Location as BgLocation,
+} from "@capacitor-community/background-geolocation";
+
+const BackgroundGeolocation = registerPlugin<BackgroundGeolocationPlugin>("BackgroundGeolocation");
 
 export type LocationSource = "capacitor-android" | "browser-pwa";
 
@@ -9,7 +15,8 @@ export interface GpsSnapshot {
   accuracyMeters: number | null;
   capturedAt: string;
   source: LocationSource;
-  mode: "one-shot" | "foreground-watch";
+  mode: "one-shot" | "foreground-watch" | "background-service";
+  simulated?: boolean;
 }
 
 export type GpsResult =
@@ -32,11 +39,27 @@ function toSnapshot(pos: Position, mode: GpsSnapshot["mode"]): GpsSnapshot {
   };
 }
 
+function fromBgLocation(loc: BgLocation): GpsSnapshot {
+  return {
+    lat: loc.latitude,
+    lng: loc.longitude,
+    accuracyMeters: typeof loc.accuracy === "number" ? Math.round(loc.accuracy) : null,
+    capturedAt: new Date(loc.time ?? Date.now()).toISOString(),
+    source: "capacitor-android",
+    mode: "background-service",
+    simulated: Boolean(loc.simulated),
+  };
+}
+
 function mapError(error: unknown): GpsResult {
   const rawMessage = error instanceof Error ? error.message : String(error ?? "");
   const lower = rawMessage.toLowerCase();
 
-  if (lower.includes("denied") || lower.includes("permission")) {
+  if (
+    lower.includes("denied") ||
+    lower.includes("permission") ||
+    lower.includes("not_authorized")
+  ) {
     return {
       ok: false,
       code: "denied",
@@ -151,5 +174,64 @@ export async function stopForegroundGpsWatch(watchId: string): Promise<void> {
     await Geolocation.clearWatch({ id: watchId });
   } catch {
     // Ignore errors when clearing an already-stopped watch.
+  }
+}
+
+export async function startBackgroundGpsTracking(
+  onUpdate: (result: GpsResult) => void,
+): Promise<{ ok: true; watcherId: string } | { ok: false; message: string }> {
+  if (!Capacitor.isNativePlatform()) {
+    return {
+      ok: false,
+      message:
+        "Background tracking requires the installed Brivet Android APK. Use Foreground Watch in the browser PWA.",
+    };
+  }
+
+  try {
+    const watcherId = await BackgroundGeolocation.addWatcher(
+      {
+        backgroundTitle: "Brivet Duty Tracking Active",
+        backgroundMessage:
+          "Recording work-hours location in the background. Tap to return to Brivet.",
+        requestPermissions: true,
+        stale: false,
+        distanceFilter: 25,
+      },
+      (position, err) => {
+        if (err) {
+          onUpdate(mapError(err));
+          return;
+        }
+        if (position) {
+          onUpdate({ ok: true, snapshot: fromBgLocation(position) });
+        }
+      },
+    );
+    return { ok: true, watcherId };
+  } catch (error) {
+    const mapped = mapError(error);
+    return {
+      ok: false,
+      message: mapped.ok ? "Failed to start background tracking." : mapped.message,
+    };
+  }
+}
+
+export async function stopBackgroundGpsTracking(watcherId: string): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await BackgroundGeolocation.removeWatcher({ id: watcherId });
+  } catch {
+    // Ignore errors when removing an already-stopped watcher.
+  }
+}
+
+export async function openDeviceLocationSettings(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await BackgroundGeolocation.openSettings();
+  } catch {
+    // Ignore unsupported platform errors.
   }
 }
