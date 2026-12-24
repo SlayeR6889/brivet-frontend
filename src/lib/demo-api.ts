@@ -80,7 +80,7 @@ export const demoOrderSchema = z.object({
   syncStatus: syncStatusSchema,
 });
 
-export const locationSourceSchema = z.enum(["capacitor-android", "browser-pwa", "demo-seed"]);
+export const locationSourceSchema = z.enum(["capacitor-android", "browser-pwa"]);
 export const locationModeSchema = z.enum(["one-shot", "foreground-watch", "background-service"]);
 
 export const demoLocationPointSchema = z.object({

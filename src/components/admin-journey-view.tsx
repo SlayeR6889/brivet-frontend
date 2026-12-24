@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   CheckCircle2,
   ClipboardList,
@@ -84,118 +85,45 @@ function mapUrl(lat: number, lng: number): string {
   return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`;
 }
 
+const LiveRouteMap = dynamic(() => import("@/components/live-route-map"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-[380px] items-center justify-center rounded-lg border bg-muted/30 text-xs text-muted-foreground">
+      Loading live street map...
+    </div>
+  ),
+});
+
 function sourceBadgeLabel(source: DemoLocationPoint["source"]): string {
   if (source === "capacitor-android") return "Android APK";
-  if (source === "browser-pwa") return "Browser PWA";
-  return "Sample seed";
+  return "Browser PWA";
 }
 
-function RouteSvg({ points }: { points: DemoLocationPoint[] }) {
+function RouteMapPanel({
+  points,
+  employeeName,
+}: {
+  points: DemoLocationPoint[];
+  employeeName: string;
+}) {
   if (points.length === 0) {
     return (
-      <div className="flex h-52 flex-col items-center justify-center rounded-lg border border-dashed bg-muted/30 px-4 text-center text-xs text-muted-foreground">
+      <div className="flex h-64 flex-col items-center justify-center rounded-lg border border-dashed bg-muted/30 px-4 text-center text-xs text-muted-foreground">
         <MapPin className="mb-2 h-5 w-5 text-muted-foreground" />
         <p className="font-medium text-foreground">No GPS points recorded for this employee yet</p>
         <p className="mt-1">
-          Switch to <span className="font-medium text-foreground">Employee → Home</span> and tap{" "}
-          <span className="font-medium text-foreground">Capture GPS</span> to build a live trail.
+          Open the Brivet Android app as this employee and tap{" "}
+          <span className="font-medium text-foreground">Start Background Tracking</span> or{" "}
+          <span className="font-medium text-foreground">Capture GPS</span> to see their live pin
+          here.
         </p>
       </div>
     );
   }
 
-  const width = 640;
-  const height = 240;
-  const pad = 36;
-
-  const lats = points.map((p) => p.lat);
-  const lngs = points.map((p) => p.lng);
-  const minLat = Math.min(...lats);
-  const maxLat = Math.max(...lats);
-  const minLng = Math.min(...lngs);
-  const maxLng = Math.max(...lngs);
-
-  const latSpan = maxLat - minLat || 0.01;
-  const lngSpan = maxLng - minLng || 0.01;
-
-  const project = (p: DemoLocationPoint) => {
-    const x =
-      points.length === 1 ? width / 2 : pad + ((p.lng - minLng) / lngSpan) * (width - pad * 2);
-    const y =
-      points.length === 1
-        ? height / 2
-        : height - pad - ((p.lat - minLat) / latSpan) * (height - pad * 2);
-    return { x, y };
-  };
-
-  const projected = points.map((p) => ({ point: p, ...project(p) }));
-  const pathD = projected
-    .map((p, idx) => `${idx === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-    .join(" ");
-
   return (
-    <div className="overflow-hidden rounded-lg border bg-zinc-50/70">
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className="h-56 w-full"
-        role="img"
-        aria-label="Employee GPS route polyline"
-      >
-        <defs>
-          <pattern id="brivet-grid" width="40" height="40" patternUnits="userSpaceOnUse">
-            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#e4e4e7" strokeWidth="1" />
-          </pattern>
-        </defs>
-        <rect width={width} height={height} fill="url(#brivet-grid)" />
-
-        {projected.length > 1 && (
-          <path
-            d={pathD}
-            fill="none"
-            stroke="#18181b"
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeDasharray="6 4"
-          />
-        )}
-
-        {projected.map(({ point, x, y }, idx) => {
-          const isStart = idx === 0;
-          const isEnd = idx === projected.length - 1;
-          const fill = isEnd ? "#059669" : isStart ? "#18181b" : "#52525b";
-          const radius = isStart || isEnd ? 11 : 7;
-
-          return (
-            <g key={point.id}>
-              {isEnd && <circle cx={x} cy={y} r={18} fill="#059669" fillOpacity={0.16} />}
-              <circle cx={x} cy={y} r={radius} fill={fill} stroke="#ffffff" strokeWidth="2.5" />
-              <text
-                x={x}
-                y={y + 3.5}
-                textAnchor="middle"
-                fontSize={isStart || isEnd ? 9 : 8}
-                fontWeight="700"
-                fill="#ffffff"
-              >
-                {idx + 1}
-              </text>
-              {(isStart || isEnd) && (
-                <text
-                  x={x}
-                  y={y - 16}
-                  textAnchor="middle"
-                  fontSize="10"
-                  fontWeight="600"
-                  fill="#18181b"
-                >
-                  {isEnd && projected.length > 1 ? "Latest" : "Start"}
-                </text>
-              )}
-            </g>
-          );
-        })}
-      </svg>
+    <div className="overflow-hidden rounded-lg border">
+      <LiveRouteMap points={points} employeeName={employeeName} />
       <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-background px-3.5 py-2 text-[11px] text-muted-foreground">
         <div className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
@@ -205,11 +133,11 @@ function RouteSvg({ points }: { points: DemoLocationPoint[] }) {
             <span className="h-2 w-2 rounded-full bg-zinc-500" /> Waypoint
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-emerald-600" /> Latest
+            <span className="h-2 w-2 rounded-full bg-emerald-600" /> Live Latest
           </span>
         </div>
         <span className="tabular-nums">
-          {points.length} point{points.length === 1 ? "" : "s"} plotted
+          {points.length} real GPS point{points.length === 1 ? "" : "s"} plotted
         </span>
       </div>
     </div>
@@ -241,7 +169,7 @@ export function AdminJourneyView({ demoState, onRefresh }: AdminJourneyViewProps
     if (!autoRefresh) return;
     const timer = setInterval(() => {
       void onRefresh();
-    }, 10_000);
+    }, 5_000);
     return () => clearInterval(timer);
   }, [autoRefresh, onRefresh]);
 
@@ -286,7 +214,7 @@ export function AdminJourneyView({ demoState, onRefresh }: AdminJourneyViewProps
     return sum;
   }, [userLocations]);
 
-  const hasLivePoint = userLocations.some((l) => l.source !== "demo-seed");
+  const hasLivePoint = userLocations.length > 0;
   const isOnDuty = userAttendance.some((a) => a.checkOutAt === null);
   const startPoint = userLocations[0] ?? null;
   const latestPoint = userLocations[userLocations.length - 1] ?? null;
@@ -416,7 +344,7 @@ export function AdminJourneyView({ demoState, onRefresh }: AdminJourneyViewProps
           <span
             className={`h-1.5 w-1.5 rounded-full ${autoRefresh ? "bg-emerald-500" : "bg-zinc-400"}`}
           />
-          {autoRefresh ? "Live 10s" : "Paused"}
+          {autoRefresh ? "Live 5s" : "Paused"}
         </Button>
 
         <Button
@@ -510,7 +438,7 @@ export function AdminJourneyView({ demoState, onRefresh }: AdminJourneyViewProps
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          <RouteSvg points={userLocations} />
+          <RouteMapPanel points={userLocations} employeeName={selectedUser?.name ?? "Employee"} />
 
           {latestPoint && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3.5 py-2 text-xs text-muted-foreground">

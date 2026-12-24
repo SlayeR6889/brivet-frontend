@@ -196,7 +196,7 @@ export async function startBackgroundGpsTracking(
           "Recording work-hours location in the background. Tap to return to Brivet.",
         requestPermissions: true,
         stale: false,
-        distanceFilter: 25,
+        distanceFilter: 10,
       },
       (position, err) => {
         if (err) {
