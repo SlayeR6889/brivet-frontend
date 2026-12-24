@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { getStoredSession, refreshStoredSession, saveStoredSession } from "./auth";
 import { publicEnv } from "./env";
 
-export const userRoleSchema = z.enum(["employee", "admin"]);
+export const userRoleSchema = z.enum(["employee", "admin", "manager"]);
 export const userStatusSchema = z.enum(["Active", "Inactive"]);
 export const syncStatusSchema = z.enum(["Synced", "Pending Sync"]);
 export const orderStatusSchema = z.enum(["Pending", "Approved", "Rejected"]);
@@ -19,7 +20,7 @@ export const demoUserSchema = z.object({
   role: userRoleSchema,
   status: userStatusSchema,
   territoryLabel: z.string(),
-  createdAt: z.string(),
+  createdAt: z.string().optional(),
 });
 
 export const demoProductSchema = z.object({
@@ -37,7 +38,7 @@ export const demoAttendanceSchema = z.object({
   date: z.string(),
   checkInAt: z.string(),
   checkOutAt: z.string().nullable(),
-  locationMode: z.literal("none"),
+  locationMode: z.string(),
   syncStatus: syncStatusSchema,
 });
 
@@ -51,7 +52,7 @@ export const demoVisitSchema = z.object({
   outcome: visitOutcomeSchema,
   notes: z.string(),
   visitedAt: z.string(),
-  locationMode: z.literal("none"),
+  locationMode: z.string(),
   syncStatus: syncStatusSchema,
 });
 
@@ -116,6 +117,7 @@ export const demoStateSchema = z.object({
     .object({
       storage: z.string(),
       tier: z.string(),
+      role: z.string().optional(),
       note: z.string(),
     })
     .optional(),
@@ -137,14 +139,14 @@ export type QueuedOperation =
       type: "check-in";
       label: string;
       queuedAt: string;
-      payload: { userId: string; timestamp: string };
+      payload: { timestamp: string };
     }
   | {
       id: string;
       type: "check-out";
       label: string;
       queuedAt: string;
-      payload: { userId: string; timestamp: string };
+      payload: { timestamp: string };
     }
   | {
       id: string;
@@ -152,7 +154,6 @@ export type QueuedOperation =
       label: string;
       queuedAt: string;
       payload: {
-        userId: string;
         outletName: string;
         contactName: string;
         phone: string;
@@ -167,7 +168,6 @@ export type QueuedOperation =
       label: string;
       queuedAt: string;
       payload: {
-        userId: string;
         outletName: string;
         notes: string;
         lines: Array<{ productId: string; quantity: number }>;
@@ -180,11 +180,10 @@ export type QueuedOperation =
       label: string;
       queuedAt: string;
       payload: {
-        userId: string;
         lat: number;
         lng: number;
         accuracyMeters: number | null;
-        source: "capacitor-android" | "browser-pwa" | "demo-seed";
+        source: "capacitor-android" | "browser-pwa";
         mode: "one-shot" | "foreground-watch" | "background-service";
         simulated?: boolean;
         capturedAt: string;
@@ -194,21 +193,33 @@ export type QueuedOperation =
 async function apiRequest<T>(
   path: string,
   options: RequestInit = {},
-): Promise<{ ok: true; data: T } | { ok: false; message: string }> {
+  retryOn401 = true,
+): Promise<{ ok: true; data: T } | { ok: false; message: string; unauthorized?: boolean }> {
+  const session = getStoredSession();
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
+  const timeout = setTimeout(() => controller.abort(), 10_000);
 
   try {
     const response = await fetch(`${publicEnv.apiBaseUrl}${path}`, {
       ...options,
       headers: {
         Accept: "application/json",
+        ...(session?.accessToken ? { Authorization: `Bearer ${session.accessToken}` } : {}),
         ...(options.body ? { "Content-Type": "application/json" } : {}),
         ...(options.headers ?? {}),
       },
       cache: "no-store",
       signal: controller.signal,
     });
+
+    if (response.status === 401 && retryOn401 && session?.refreshToken) {
+      const refreshed = await refreshStoredSession();
+      if (refreshed) {
+        return apiRequest<T>(path, options, false);
+      }
+      saveStoredSession(null);
+      return { ok: false, unauthorized: true, message: "Session expired. Please sign in again." };
+    }
 
     const body = (await response.json()) as {
       data?: T;
@@ -218,6 +229,7 @@ async function apiRequest<T>(
     if (!response.ok || body.data === undefined) {
       return {
         ok: false,
+        ...(response.status === 401 ? { unauthorized: true } : {}),
         message: body.error?.message ?? `Request failed (HTTP ${response.status}).`,
       };
     }
@@ -228,7 +240,7 @@ async function apiRequest<T>(
       ok: false,
       message:
         error instanceof Error && error.name === "AbortError"
-          ? "Backend timed out after 8 seconds."
+          ? "Backend timed out after 10 seconds."
           : "Could not reach the Brivet backend API.",
     };
   } finally {
@@ -237,112 +249,104 @@ async function apiRequest<T>(
 }
 
 export async function fetchDemoBootstrap() {
-  const res = await apiRequest<unknown>("/api/v1/demo/bootstrap");
+  const res = await apiRequest<unknown>("/api/v1/app/bootstrap");
   if (!res.ok) return res;
   const parsed = demoStateSchema.safeParse(res.data);
   if (!parsed.success) {
-    return { ok: false as const, message: "Demo payload failed validation." };
+    return { ok: false as const, message: "Server response failed validation." };
   }
   return { ok: true as const, data: parsed.data };
 }
 
-export function postCheckIn(userId: string, timestamp?: string) {
-  return apiRequest<DemoAttendance>("/api/v1/demo/attendance/check-in", {
+export function postCheckIn(timestamp?: string) {
+  return apiRequest<DemoAttendance>("/api/v1/app/attendance/check-in", {
     method: "POST",
-    body: JSON.stringify({ userId, ...(timestamp ? { timestamp } : {}) }),
+    body: JSON.stringify(timestamp ? { timestamp } : {}),
   });
 }
 
-export function postCheckOut(userId: string, timestamp?: string) {
-  return apiRequest<DemoAttendance>("/api/v1/demo/attendance/check-out", {
+export function postCheckOut(timestamp?: string) {
+  return apiRequest<DemoAttendance>("/api/v1/app/attendance/check-out", {
     method: "POST",
-    body: JSON.stringify({ userId, ...(timestamp ? { timestamp } : {}) }),
+    body: JSON.stringify(timestamp ? { timestamp } : {}),
   });
 }
 
 export function postVisit(payload: {
-  userId: string;
   outletName: string;
   contactName: string;
   phone: string;
   outcome: VisitOutcome;
   notes: string;
 }) {
-  return apiRequest<DemoVisit>("/api/v1/demo/visits", {
+  return apiRequest<DemoVisit>("/api/v1/app/visits", {
     method: "POST",
     body: JSON.stringify(payload),
   });
 }
 
 export function postOrder(payload: {
-  userId: string;
   outletName: string;
   notes: string;
   lines: Array<{ productId: string; quantity: number }>;
 }) {
-  return apiRequest<DemoOrder>("/api/v1/demo/orders", {
+  return apiRequest<DemoOrder>("/api/v1/app/orders", {
     method: "POST",
     body: JSON.stringify(payload),
   });
 }
 
-export function patchOrderStatus(
-  orderId: string,
-  status: "Approved" | "Rejected",
-  actorName: string,
-) {
-  return apiRequest<DemoOrder>(`/api/v1/demo/orders/${encodeURIComponent(orderId)}/status`, {
+export function patchOrderStatus(orderId: string, status: "Approved" | "Rejected") {
+  return apiRequest<DemoOrder>(`/api/v1/app/orders/${encodeURIComponent(orderId)}/status`, {
     method: "PATCH",
-    body: JSON.stringify({ status, actorName }),
+    body: JSON.stringify({ status }),
   });
 }
 
 export function postTeamMember(payload: {
   name: string;
   email: string;
-  role: "employee" | "admin";
+  role: "employee" | "admin" | "manager";
   territoryLabel: string;
-  actorName: string;
+  password?: string;
 }) {
-  return apiRequest<DemoUser>("/api/v1/demo/team", {
+  return apiRequest<DemoUser>("/api/v1/app/team", {
     method: "POST",
     body: JSON.stringify(payload),
   });
 }
 
-export function patchTeamMemberStatus(
-  userId: string,
-  status: "Active" | "Inactive",
-  actorName: string,
-) {
-  return apiRequest<DemoUser>(`/api/v1/demo/team/${encodeURIComponent(userId)}/status`, {
+export function patchTeamMemberStatus(userId: string, status: "Active" | "Inactive") {
+  return apiRequest<DemoUser>(`/api/v1/app/team/${encodeURIComponent(userId)}/status`, {
     method: "PATCH",
-    body: JSON.stringify({ status, actorName }),
+    body: JSON.stringify({ status }),
+  });
+}
+
+export function patchTeamMemberRole(userId: string, role: "employee" | "admin" | "manager") {
+  return apiRequest<DemoUser>(`/api/v1/app/team/${encodeURIComponent(userId)}/role`, {
+    method: "PATCH",
+    body: JSON.stringify({ role }),
   });
 }
 
 export function postLocationPoint(payload: {
-  userId: string;
   lat: number;
   lng: number;
   accuracyMeters: number | null;
-  source: "capacitor-android" | "browser-pwa" | "demo-seed";
+  source: "capacitor-android" | "browser-pwa";
   mode: "one-shot" | "foreground-watch" | "background-service";
   simulated?: boolean;
   capturedAt: string;
 }) {
-  return apiRequest<DemoLocationPoint>("/api/v1/demo/locations", {
+  return apiRequest<DemoLocationPoint>("/api/v1/app/locations", {
     method: "POST",
     body: JSON.stringify(payload),
   });
 }
 
 export function postSyncBatch(operations: QueuedOperation[]) {
-  return apiRequest<{
-    syncedCount: number;
-    failedCount: number;
-    state: DemoState;
-  }>("/api/v1/demo/sync", {
+  return apiRequest<{ syncedCount: number; failedCount: number }>("/api/v1/app/sync", {
     method: "POST",
     body: JSON.stringify({
       operations: operations.map(({ type, payload }) => ({ type, payload })),
@@ -350,10 +354,32 @@ export function postSyncBatch(operations: QueuedOperation[]) {
   });
 }
 
-export function postResetDemo() {
-  return apiRequest<DemoState>("/api/v1/demo/reset", { method: "POST" });
-}
-
-export function getReportCsvUrl(type: "attendance" | "visits" | "orders" | "locations"): string {
-  return `${publicEnv.apiBaseUrl}/api/v1/demo/reports/${type}.csv`;
+export async function downloadReportCsv(
+  type: "attendance" | "visits" | "orders" | "locations",
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const session = getStoredSession();
+  if (!session?.accessToken) {
+    return { ok: false, message: "Please sign in as admin to download reports." };
+  }
+  try {
+    const res = await fetch(`${publicEnv.apiBaseUrl}/api/v1/app/reports/${type}.csv`, {
+      headers: { Authorization: `Bearer ${session.accessToken}` },
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return { ok: false, message: `Report download failed (HTTP ${res.status}).` };
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `brivet-${type}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    return { ok: true };
+  } catch {
+    return { ok: false, message: "Could not download CSV report." };
+  }
 }

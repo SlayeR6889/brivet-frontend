@@ -9,13 +9,13 @@ import {
   Download,
   Home,
   LayoutDashboard,
+  LogOut,
   MapPinOff,
   Menu,
   Navigation,
   PackagePlus,
   Plus,
   RefreshCw,
-  RotateCcw,
   Route,
   Settings,
   ShieldCheck,
@@ -31,17 +31,19 @@ import { AdminJourneyView } from "@/components/admin-journey-view";
 import { BackendStatus } from "@/components/backend-status";
 import { GpsProvider, useGpsTracker, type GpsSyncState } from "@/components/gps-provider";
 import { GpsTrackerCard } from "@/components/gps-tracker-card";
+import { LoginScreen } from "@/components/login-screen";
 import { StatusBadge } from "@/components/status-badge";
+import { getStoredSession, logoutSession, type AuthSession } from "@/lib/auth";
 import {
+  downloadReportCsv,
   fetchDemoBootstrap,
-  getReportCsvUrl,
   patchOrderStatus,
+  patchTeamMemberRole,
   patchTeamMemberStatus,
   postCheckIn,
   postCheckOut,
   postLocationPoint,
   postOrder,
-  postResetDemo,
   postSyncBatch,
   postTeamMember,
   postVisit,
@@ -127,13 +129,14 @@ function ActiveGpsHeaderPill({ onOpen }: { onOpen: () => void }) {
 }
 
 export function BrivetDemo() {
+  const [authReady, setAuthReady] = useState(false);
+  const [session, setSession] = useState<AuthSession | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("employee");
   const [employeeTab, setEmployeeTab] = useState<EmployeeTab>("home");
   const [adminTab, setAdminTab] = useState<AdminTab>("dashboard");
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const [demoState, setDemoState] = useState<DemoState | null>(null);
-  const [activeEmployeeId, setActiveEmployeeId] = useState("usr-aarav");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -161,6 +164,8 @@ export function BrivetDemo() {
   // Admin Team form state
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newRole, setNewRole] = useState<"employee" | "admin" | "manager">("employee");
   const [newTerritory, setNewTerritory] = useState("");
   const [teamError, setTeamError] = useState<string | null>(null);
 
@@ -183,6 +188,9 @@ export function BrivetDemo() {
     const res = await fetchDemoBootstrap();
     if (res.ok) {
       setDemoState(res.data);
+    } else if (res.unauthorized) {
+      setSession(null);
+      setDemoState(null);
     } else {
       setError(res.message);
     }
@@ -199,7 +207,15 @@ export function BrivetDemo() {
     } catch {
       // Ignore invalid local storage state.
     }
-    void loadData();
+    const stored = getStoredSession();
+    if (stored) {
+      setSession(stored);
+      setViewMode(stored.user.role === "admin" ? "admin" : "employee");
+      void loadData();
+    } else {
+      setLoading(false);
+    }
+    setAuthReady(true);
   }, [loadData]);
 
   useEffect(() => {
@@ -210,18 +226,8 @@ export function BrivetDemo() {
     }
   }, [queue]);
 
-  const activeEmployee = useMemo(
-    () =>
-      demoState?.users.find((u) => u.id === activeEmployeeId) ??
-      demoState?.users.find((u) => u.role === "employee") ??
-      null,
-    [demoState, activeEmployeeId],
-  );
-
-  const activeAdmin = useMemo(
-    () => demoState?.users.find((u) => u.role === "admin") ?? null,
-    [demoState],
-  );
+  const isAdmin = session?.user.role === "admin";
+  const activeEmployee = useMemo(() => session?.user ?? null, [session]);
 
   const employeeOpenShift = useMemo(() => {
     if (!demoState || !activeEmployee) return null;
@@ -260,12 +266,7 @@ export function BrivetDemo() {
     showToast(`Saved offline: ${op.label}`, "warn");
   };
 
-  const activeEmployeeIdRef = useRef(activeEmployeeId);
   const simulateOfflineRef = useRef(simulateOffline);
-
-  useEffect(() => {
-    activeEmployeeIdRef.current = activeEmployeeId;
-  }, [activeEmployeeId]);
 
   useEffect(() => {
     simulateOfflineRef.current = simulateOffline;
@@ -273,9 +274,7 @@ export function BrivetDemo() {
 
   const handleLocationCaptured = useCallback(
     async (snapshot: GpsSnapshot): Promise<{ state: GpsSyncState; message?: string }> => {
-      const userId = activeEmployeeIdRef.current || "usr-aarav";
       const payload = {
-        userId,
         lat: snapshot.lat,
         lng: snapshot.lng,
         accuracyMeters: snapshot.accuracyMeters,
@@ -301,6 +300,10 @@ export function BrivetDemo() {
 
       const res = await postLocationPoint(payload);
       if (!res.ok) {
+        if (res.unauthorized) {
+          setSession(null);
+          return { state: "error", message: "Session expired. Sign in again." };
+        }
         setQueue((prev) => [
           ...prev,
           {
@@ -334,9 +337,9 @@ export function BrivetDemo() {
       return;
     }
 
-    setDemoState(res.data.state);
     setQueue([]);
-    showToast(`Synced ${res.data.syncedCount} queued record(s) to backend.`, "ok");
+    await loadData();
+    showToast(`Synced ${res.data.syncedCount} queued record(s) to MongoDB.`, "ok");
   };
 
   const handleDutyToggle = async () => {
@@ -350,14 +353,14 @@ export function BrivetDemo() {
           type: "check-in",
           label: `Start Duty (${activeEmployee.name})`,
           queuedAt: now,
-          payload: { userId: activeEmployee.id, timestamp: now },
+          payload: { timestamp: now },
         });
         return;
       }
-      const res = await postCheckIn(activeEmployee.id, now);
+      const res = await postCheckIn(now);
       if (!res.ok) return showToast(res.message, "err");
       await loadData();
-      showToast("Duty started (manual timestamp, no GPS).", "ok");
+      showToast("Duty started.", "ok");
     } else {
       if (simulateOffline) {
         handleQueueOp({
@@ -365,14 +368,14 @@ export function BrivetDemo() {
           type: "check-out",
           label: `End Duty (${activeEmployee.name})`,
           queuedAt: now,
-          payload: { userId: activeEmployee.id, timestamp: now },
+          payload: { timestamp: now },
         });
         return;
       }
-      const res = await postCheckOut(activeEmployee.id, now);
+      const res = await postCheckOut(now);
       if (!res.ok) return showToast(res.message, "err");
       await loadData();
-      showToast("Duty ended (manual timestamp, no GPS).", "ok");
+      showToast("Duty ended.", "ok");
     }
   };
 
@@ -391,7 +394,6 @@ export function BrivetDemo() {
     }
 
     const payload = {
-      userId: activeEmployee.id,
       outletName: visitOutlet.trim(),
       contactName: visitContact.trim(),
       phone: visitPhone.trim(),
@@ -440,7 +442,6 @@ export function BrivetDemo() {
     }
 
     const payload = {
-      userId: activeEmployee.id,
       outletName: orderOutlet.trim(),
       notes: orderNotes.trim(),
       lines: cleanLines,
@@ -466,7 +467,7 @@ export function BrivetDemo() {
 
     setOrderOutlet("");
     setOrderNotes("");
-    setOrderLines([{ productId: demoState?.products[0]?.id ?? "prd-1", quantity: 1 }]);
+    setOrderLines([{ productId: demoState?.products[0]?.id ?? "", quantity: 1 }]);
   };
 
   const handleOrderReview = async (orderId: string, status: "Approved" | "Rejected") => {
@@ -474,7 +475,7 @@ export function BrivetDemo() {
       showToast("Disable offline mode to approve or reject orders.", "warn");
       return;
     }
-    const res = await patchOrderStatus(orderId, status, activeAdmin?.name ?? "Meera Sharma");
+    const res = await patchOrderStatus(orderId, status);
     if (!res.ok) return showToast(res.message, "err");
     await loadData();
     showToast(`${res.data.orderNumber} marked ${status}.`, "ok");
@@ -491,12 +492,16 @@ export function BrivetDemo() {
       setTeamError("Enter a valid email address.");
       return;
     }
+    if (newPassword && newPassword.length < 8) {
+      setTeamError("Password must be at least 8 characters (or leave blank for OTP-only).");
+      return;
+    }
     const res = await postTeamMember({
       name: newName.trim(),
       email: newEmail.trim(),
-      role: "employee",
-      territoryLabel: newTerritory.trim() || "Assigned zone (Starter label)",
-      actorName: activeAdmin?.name ?? "Meera Sharma",
+      role: newRole,
+      territoryLabel: newTerritory.trim() || "Assigned Zone",
+      ...(newPassword ? { password: newPassword } : {}),
     });
     if (!res.ok) {
       setTeamError(res.message);
@@ -504,25 +509,33 @@ export function BrivetDemo() {
     }
     setNewName("");
     setNewEmail("");
+    setNewPassword("");
+    setNewRole("employee");
     setNewTerritory("");
     await loadData();
-    showToast(`Added ${res.data.name} to the team.`, "ok");
+    showToast(`Added ${res.data.name} (${res.data.role}).`, "ok");
   };
 
   const handleToggleUserStatus = async (userId: string, current: "Active" | "Inactive") => {
     const next = current === "Active" ? "Inactive" : "Active";
-    const res = await patchTeamMemberStatus(userId, next, activeAdmin?.name ?? "Meera Sharma");
+    const res = await patchTeamMemberStatus(userId, next);
     if (!res.ok) return showToast(res.message, "err");
     await loadData();
     showToast(`${res.data.name} is now ${next}.`, "ok");
   };
 
-  const handleResetDemo = async () => {
-    const res = await postResetDemo();
+  const handleChangeUserRole = async (userId: string, role: "employee" | "admin" | "manager") => {
+    const res = await patchTeamMemberRole(userId, role);
     if (!res.ok) return showToast(res.message, "err");
-    setDemoState(res.data);
+    await loadData();
+    showToast(`${res.data.name} role changed to ${role}.`, "ok");
+  };
+
+  const handleLogout = async () => {
+    await logoutSession();
+    setSession(null);
+    setDemoState(null);
     setQueue([]);
-    showToast("Demo sample data reset to defaults.", "ok");
   };
 
   const filteredOrders = useMemo(() => {
@@ -552,6 +565,26 @@ export function BrivetDemo() {
     };
   }, [demoState]);
 
+  if (!authReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0f1f38] text-white">
+        <RefreshCw className="h-6 w-6 animate-spin text-[#2563eb]" />
+      </div>
+    );
+  }
+
+  if (!session) {
+    return (
+      <LoginScreen
+        onAuthenticated={(newSession) => {
+          setSession(newSession);
+          setViewMode(newSession.user.role === "admin" ? "admin" : "employee");
+          void loadData();
+        }}
+      />
+    );
+  }
+
   return (
     <GpsProvider onPointCaptured={handleLocationCaptured}>
       <div className="min-h-screen bg-[#f1f5f9] pb-[env(safe-area-inset-bottom)] text-[#1e293b]">
@@ -559,7 +592,7 @@ export function BrivetDemo() {
         <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0f1f38] text-white shadow-sm">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sm:px-6">
             <div className="flex items-center gap-3">
-              {viewMode === "admin" && (
+              {isAdmin && viewMode === "admin" && (
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(true)}
@@ -575,11 +608,11 @@ export function BrivetDemo() {
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-base font-semibold leading-tight">Brivet</span>
-                  <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[11px] font-medium text-amber-200 ring-1 ring-amber-300/30">
-                    Starter Demo
+                  <span className="rounded-full bg-blue-400/20 px-2 py-0.5 text-[11px] font-medium capitalize text-blue-200 ring-1 ring-blue-300/30">
+                    {session.user.role}
                   </span>
                 </div>
-                <p className="text-xs text-slate-300">Sample data · No GPS in Package 1</p>
+                <p className="text-xs text-slate-300">{session.user.email}</p>
               </div>
             </div>
 
@@ -610,30 +643,41 @@ export function BrivetDemo() {
                 )}
               </button>
 
-              <div className="inline-flex rounded-lg bg-white/10 p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setViewMode("employee")}
-                  className={`min-h-[34px] rounded-md px-3 text-xs font-semibold transition ${
-                    viewMode === "employee"
-                      ? "bg-[#2563eb] text-white"
-                      : "text-slate-200 hover:text-white"
-                  }`}
-                >
-                  Employee
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("admin")}
-                  className={`min-h-[34px] rounded-md px-3 text-xs font-semibold transition ${
-                    viewMode === "admin"
-                      ? "bg-[#2563eb] text-white"
-                      : "text-slate-200 hover:text-white"
-                  }`}
-                >
-                  Admin
-                </button>
-              </div>
+              {isAdmin && (
+                <div className="inline-flex rounded-lg bg-white/10 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("employee")}
+                    className={`min-h-[34px] rounded-md px-3 text-xs font-semibold transition ${
+                      viewMode === "employee"
+                        ? "bg-[#2563eb] text-white"
+                        : "text-slate-200 hover:text-white"
+                    }`}
+                  >
+                    Employee
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("admin")}
+                    className={`min-h-[34px] rounded-md px-3 text-xs font-semibold transition ${
+                      viewMode === "admin"
+                        ? "bg-[#2563eb] text-white"
+                        : "text-slate-200 hover:text-white"
+                    }`}
+                  >
+                    Admin
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-white/10 px-3 text-xs font-medium text-slate-100 hover:bg-red-500/30"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Sign Out</span>
+              </button>
             </div>
           </div>
         </header>
@@ -716,26 +760,13 @@ export function BrivetDemo() {
         ) : demoState && viewMode === "employee" ? (
           /* ================= EMPLOYEE VIEW ================= */
           <div className="mx-auto max-w-2xl px-4 pt-5 pb-[max(6rem,calc(4.5rem+env(safe-area-inset-bottom)))]">
-            {/* Employee Switcher */}
+            {/* Signed-in Employee Identity */}
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
               <div>
-                <p className="text-xs font-medium text-slate-500">Active Employee (Demo)</p>
+                <p className="text-xs font-medium text-slate-500">Signed in as</p>
                 <p className="text-sm font-semibold text-[#0f1f38]">{activeEmployee?.name}</p>
               </div>
-              <select
-                aria-label="Switch demo employee"
-                value={activeEmployee?.id ?? ""}
-                onChange={(e) => setActiveEmployeeId(e.target.value)}
-                className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-sm text-[#1e293b]"
-              >
-                {demoState.users
-                  .filter((u) => u.role === "employee")
-                  .map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name}
-                    </option>
-                  ))}
-              </select>
+              <StatusBadge status="Active" />
             </div>
 
             {employeeTab === "home" && (
@@ -1335,7 +1366,7 @@ export function BrivetDemo() {
                   <h1 className="text-2xl font-bold text-[#0f1f38]">Team Management</h1>
                   <form
                     onSubmit={(e) => void handleAddTeamMember(e)}
-                    className="grid gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:grid-cols-4"
+                    className="grid gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:grid-cols-3"
                   >
                     <input
                       value={newName}
@@ -1344,9 +1375,29 @@ export function BrivetDemo() {
                       className="min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
                     />
                     <input
+                      type="email"
                       value={newEmail}
                       onChange={(e) => setNewEmail(e.target.value)}
                       placeholder="Email address *"
+                      className="min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
+                    />
+                    <select
+                      aria-label="User role"
+                      value={newRole}
+                      onChange={(e) =>
+                        setNewRole(e.target.value as "employee" | "admin" | "manager")
+                      }
+                      className="min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                    >
+                      <option value="employee">Employee</option>
+                      <option value="admin">Admin</option>
+                      <option value="manager">Manager (reserved)</option>
+                    </select>
+                    <input
+                      type="password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Initial password (optional)"
                       className="min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
                     />
                     <input
@@ -1362,7 +1413,7 @@ export function BrivetDemo() {
                       <Plus className="h-4 w-4" /> Add Member
                     </button>
                     {teamError && (
-                      <p className="text-xs font-medium text-red-700 sm:col-span-4">{teamError}</p>
+                      <p className="text-xs font-medium text-red-700 sm:col-span-3">{teamError}</p>
                     )}
                   </form>
 
@@ -1382,12 +1433,32 @@ export function BrivetDemo() {
                           <tr key={u.id}>
                             <td className="px-4 py-3 font-medium text-[#0f1f38]">{u.name}</td>
                             <td className="px-4 py-3 text-slate-600">{u.email}</td>
-                            <td className="px-4 py-3 capitalize text-slate-600">{u.role}</td>
+                            <td className="px-4 py-3">
+                              {u.id === session.user.id ? (
+                                <span className="capitalize text-slate-600">{u.role}</span>
+                              ) : (
+                                <select
+                                  aria-label={`Change role for ${u.name}`}
+                                  value={u.role}
+                                  onChange={(e) =>
+                                    void handleChangeUserRole(
+                                      u.id,
+                                      e.target.value as "employee" | "admin" | "manager",
+                                    )
+                                  }
+                                  className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs capitalize"
+                                >
+                                  <option value="employee">employee</option>
+                                  <option value="admin">admin</option>
+                                  <option value="manager">manager</option>
+                                </select>
+                              )}
+                            </td>
                             <td className="px-4 py-3">
                               <StatusBadge status={u.status} />
                             </td>
                             <td className="px-4 py-3 text-right">
-                              {u.role !== "admin" && (
+                              {u.id !== session.user.id && (
                                 <button
                                   type="button"
                                   onClick={() => void handleToggleUserStatus(u.id, u.status)}
@@ -1565,23 +1636,26 @@ export function BrivetDemo() {
                   </p>
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     {(["attendance", "visits", "orders", "locations"] as const).map((type) => (
-                      <a
+                      <button
                         key={type}
-                        href={getReportCsvUrl(type)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-[#2563eb]"
+                        type="button"
+                        onClick={() => {
+                          void downloadReportCsv(type).then((res) => {
+                            if (!res.ok) showToast(res.message, "err");
+                          });
+                        }}
+                        className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 text-left shadow-xs transition hover:border-[#2563eb]"
                       >
                         <div>
                           <h2 className="text-base font-semibold capitalize text-[#0f1f38]">
                             {type} Report
                           </h2>
-                          <p className="mt-1 text-xs text-slate-500">Download CSV export</p>
+                          <p className="mt-1 text-xs text-slate-500">Authenticated CSV export</p>
                         </div>
                         <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[#2563eb]">
                           <Download className="h-4 w-4" /> Download .csv
                         </span>
-                      </a>
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -1589,16 +1663,7 @@ export function BrivetDemo() {
 
               {adminTab === "settings" && (
                 <div className="space-y-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h1 className="text-2xl font-bold text-[#0f1f38]">Settings & Tier Status</h1>
-                    <button
-                      type="button"
-                      onClick={() => void handleResetDemo()}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-[#0f1f38] hover:bg-slate-50"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" /> Reset Demo Data
-                    </button>
-                  </div>
+                  <h1 className="text-2xl font-bold text-[#0f1f38]">Settings &amp; Security</h1>
 
                   <BackendStatus />
 
@@ -1606,13 +1671,14 @@ export function BrivetDemo() {
                     <div className="flex items-center gap-2">
                       <ShieldCheck className="h-5 w-5 text-[#2563eb]" />
                       <h2 className="text-sm font-semibold text-[#0f1f38]">
-                        Package Boundary Reminder
+                        Database &amp; Auth Status
                       </h2>
                     </div>
                     <p className="mt-2 text-sm text-slate-600">
-                      This demo runs on <strong>Starter (Package 1)</strong> with in-memory backend
-                      storage. Data resets if the backend server restarts. Live GPS, one-shot GPS
-                      check-ins, and visit photos remain disabled until a higher tier is approved.
+                      Connected to <strong>MongoDB</strong> with <strong>JWT access tokens</strong>,
+                      rotating refresh tokens, and server-side RBAC (<code>admin</code>,{" "}
+                      <code>employee</code>, and <code>manager</code> ready). Only email &amp;
+                      password / email OTP login methods are enabled.
                     </p>
                   </div>
                 </div>
