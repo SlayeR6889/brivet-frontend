@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
+import { ClerkProviderWrapper } from "@/components/clerk-provider-wrapper";
 import { PwaRegister } from "@/components/pwa-register";
 import "./globals.css";
 
@@ -33,8 +34,10 @@ export default function RootLayout({
   return (
     <html lang="en" className={inter.variable}>
       <body className="min-h-screen bg-background font-sans text-foreground antialiased selection:bg-zinc-900 selection:text-white">
-        <PwaRegister />
-        {children}
+        <ClerkProviderWrapper>
+          <PwaRegister />
+          {children}
+        </ClerkProviderWrapper>
       </body>
     </html>
   );

@@ -21,6 +21,7 @@ export const authSessionSchema = z.object({
 
 export const authConfigSchema = z.object({
   methods: z.array(z.string()),
+  clerkEnabled: z.boolean().optional(),
   emailOtpReady: z.boolean(),
   emailProvider: z.string(),
   roles: z.array(authRoleSchema),
@@ -125,6 +126,15 @@ export async function verifyEmailOtp(email: string, code: string) {
   const res = await authFetch<AuthSession>("/api/v1/auth/otp/verify", {
     method: "POST",
     body: JSON.stringify({ email, code }),
+  });
+  if (res.ok) saveStoredSession(res.data);
+  return res;
+}
+
+export async function exchangeClerkToken(token: string) {
+  const res = await authFetch<AuthSession>("/api/v1/auth/clerk", {
+    method: "POST",
+    body: JSON.stringify({ token }),
   });
   if (res.ok) saveStoredSession(res.data);
   return res;

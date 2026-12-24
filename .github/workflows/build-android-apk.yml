@@ -51,6 +51,7 @@ jobs:
       - name: Build static web bundle & sync Capacitor Android
         env:
           NEXT_PUBLIC_API_BASE_URL: https://brivet-backend-production.up.railway.app
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_ZmxleGlibGUtZHVja2xpbmctMzQxMy5jbGVyay5hY2NvdW50cy5kZXYk
         run: npm run cap:sync
 
       - name: Build debug APK
