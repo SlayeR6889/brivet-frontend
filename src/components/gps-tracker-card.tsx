@@ -1,20 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Crosshair, ExternalLink, MapPin, Shield, Square } from "lucide-react";
+import { useGpsTracker } from "@/components/gps-provider";
 import { StatusBadge } from "@/components/status-badge";
-import {
-  captureOneShotGps,
-  isNativeCapacitor,
-  openDeviceLocationSettings,
-  startBackgroundGpsTracking,
-  startForegroundGpsWatch,
-  stopBackgroundGpsTracking,
-  stopForegroundGpsWatch,
-  type GpsSnapshot,
-} from "@/lib/location";
-
-const GPS_STORAGE_KEY = "brivet_last_gps_snapshot_v1";
 
 function formatClock(iso: string): string {
   try {
@@ -29,114 +17,23 @@ function formatClock(iso: string): string {
 }
 
 export function GpsTrackerCard() {
-  const [snapshot, setSnapshot] = useState<GpsSnapshot | null>(null);
-  const [watchId, setWatchId] = useState<string | null>(null);
-  const [bgWatcherId, setBgWatcherId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [isNative, setIsNative] = useState(false);
-  const activeWatchRef = useRef<string | null>(null);
-  const activeBgRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    setIsNative(isNativeCapacitor());
-    try {
-      const saved = window.localStorage.getItem(GPS_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as GpsSnapshot;
-        if (typeof parsed.lat === "number" && typeof parsed.lng === "number") {
-          setSnapshot(parsed);
-        }
-      }
-    } catch {
-      // Ignore invalid saved snapshot.
-    }
-
-    return () => {
-      if (activeWatchRef.current) {
-        void stopForegroundGpsWatch(activeWatchRef.current);
-      }
-      if (activeBgRef.current) {
-        void stopBackgroundGpsTracking(activeBgRef.current);
-      }
-    };
-  }, []);
-
-  const persistSnapshot = (next: GpsSnapshot) => {
-    setSnapshot(next);
-    try {
-      window.localStorage.setItem(GPS_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage quota issues.
-    }
-  };
-
-  const handleOneShot = async () => {
-    setBusy(true);
-    setError(null);
-    const res = await captureOneShotGps();
-    setBusy(false);
-
-    if (!res.ok) {
-      setError(res.message);
-      return;
-    }
-    persistSnapshot(res.snapshot);
-  };
-
-  const handleToggleWatch = async () => {
-    setError(null);
-    if (watchId) {
-      await stopForegroundGpsWatch(watchId);
-      activeWatchRef.current = null;
-      setWatchId(null);
-      return;
-    }
-
-    const res = await startForegroundGpsWatch((update) => {
-      if (!update.ok) {
-        setError(update.message);
-        return;
-      }
-      setError(null);
-      persistSnapshot(update.snapshot);
-    });
-
-    if (!res.ok) {
-      setError(res.message);
-      return;
-    }
-    activeWatchRef.current = res.watchId;
-    setWatchId(res.watchId);
-  };
-
-  const handleToggleBackground = async () => {
-    setError(null);
-    if (bgWatcherId) {
-      await stopBackgroundGpsTracking(bgWatcherId);
-      activeBgRef.current = null;
-      setBgWatcherId(null);
-      return;
-    }
-
-    const res = await startBackgroundGpsTracking((update) => {
-      if (!update.ok) {
-        setError(update.message);
-        return;
-      }
-      setError(null);
-      persistSnapshot(update.snapshot);
-    });
-
-    if (!res.ok) {
-      setError(res.message);
-      return;
-    }
-    activeBgRef.current = res.watcherId;
-    setBgWatcherId(res.watcherId);
-  };
-
-  const isTrackingActive = Boolean(watchId || bgWatcherId);
+  const {
+    snapshot,
+    watchId,
+    bgWatcherId,
+    busy,
+    startingWatch,
+    startingBg,
+    error,
+    isNative,
+    syncState,
+    syncMessage,
+    isTrackingActive,
+    captureOnce,
+    toggleForegroundWatch,
+    toggleBackgroundTracking,
+    openLocationSettings,
+  } = useGpsTracker();
 
   const mapsUrl = snapshot
     ? `https://www.openstreetmap.org/?mlat=${snapshot.lat}&mlon=${snapshot.lng}#map=16/${snapshot.lat}/${snapshot.lng}`
@@ -151,8 +48,8 @@ export function GpsTrackerCard() {
             <h3 className="text-sm font-semibold text-[#0f1f38]">GPS Location (Capacitor + PWA)</h3>
           </div>
           <p className="mt-1 text-xs text-slate-500">
-            Source: <strong>{isNative ? "Capacitor Android" : "Browser PWA"}</strong> · Stored
-            locally on this device for demo preview.
+            Source: <strong>{isNative ? "Capacitor Android" : "Browser PWA"}</strong> · Stays active
+            across tab switches and syncs to Admin Journey.
           </p>
         </div>
         <StatusBadge status={isTrackingActive ? "On Duty" : snapshot ? "Synced" : "Draft"} />
@@ -167,7 +64,7 @@ export function GpsTrackerCard() {
           {isNative && (
             <button
               type="button"
-              onClick={() => void openDeviceLocationSettings()}
+              onClick={() => void openLocationSettings()}
               className="font-semibold underline"
             >
               Open Settings
@@ -177,7 +74,7 @@ export function GpsTrackerCard() {
       )}
 
       {snapshot ? (
-        <div className="space-y-1 rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs">
+        <div className="space-y-1.5 rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono font-semibold text-[#0f1f38]">
               {snapshot.lat.toFixed(6)}, {snapshot.lng.toFixed(6)}
@@ -207,6 +104,28 @@ export function GpsTrackerCard() {
               </a>
             )}
           </div>
+          {syncState !== "idle" && (
+            <p
+              className={`text-[11px] font-medium ${
+                syncState === "synced"
+                  ? "text-teal-700"
+                  : syncState === "queued"
+                    ? "text-amber-700"
+                    : syncState === "error"
+                      ? "text-red-700"
+                      : "text-slate-500"
+              }`}
+            >
+              {syncState === "syncing"
+                ? "Syncing point to Admin Journey..."
+                : syncMessage ||
+                  (syncState === "synced"
+                    ? "Synced to Admin Journey"
+                    : syncState === "queued"
+                      ? "Queued offline for sync"
+                      : "Sync failed")}
+            </p>
+          )}
         </div>
       ) : (
         <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
@@ -219,7 +138,7 @@ export function GpsTrackerCard() {
         <button
           type="button"
           disabled={busy}
-          onClick={() => void handleOneShot()}
+          onClick={() => void captureOnce()}
           className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#2563eb] px-3 text-xs font-semibold text-white hover:bg-[#1d4ed8] disabled:opacity-60"
         >
           <Crosshair className="h-4 w-4" />
@@ -228,14 +147,17 @@ export function GpsTrackerCard() {
 
         <button
           type="button"
-          onClick={() => void handleToggleWatch()}
-          className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border px-3 text-xs font-semibold transition ${
+          disabled={startingWatch}
+          onClick={() => void toggleForegroundWatch()}
+          className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border px-3 text-xs font-semibold transition disabled:opacity-60 ${
             watchId
               ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
               : "border-slate-300 bg-white text-[#0f1f38] hover:bg-slate-50"
           }`}
         >
-          {watchId ? (
+          {startingWatch ? (
+            <>Starting...</>
+          ) : watchId ? (
             <>
               <Square className="h-3.5 w-3.5" /> Stop Foreground Watch
             </>
@@ -249,8 +171,9 @@ export function GpsTrackerCard() {
 
       <button
         type="button"
-        onClick={() => void handleToggleBackground()}
-        className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition ${
+        disabled={startingBg}
+        onClick={() => void toggleBackgroundTracking()}
+        className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition disabled:opacity-60 ${
           bgWatcherId
             ? "bg-[#dc2626] text-white hover:bg-red-700"
             : isNative
@@ -259,11 +182,13 @@ export function GpsTrackerCard() {
         }`}
       >
         <Shield className="h-4 w-4" />
-        {bgWatcherId
-          ? "Stop Background Tracking"
-          : isNative
-            ? "Start Background Tracking (Android Service)"
-            : "Background Tracking (Requires Android APK)"}
+        {startingBg
+          ? "Starting background service..."
+          : bgWatcherId
+            ? "Stop Background Tracking"
+            : isNative
+              ? "Start Background Tracking (Android Service)"
+              : "Background Tracking (Requires Android APK)"}
       </button>
 
       <p className="text-[11px] leading-relaxed text-slate-500">

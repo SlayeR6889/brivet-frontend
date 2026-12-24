@@ -79,6 +79,23 @@ export const demoOrderSchema = z.object({
   syncStatus: syncStatusSchema,
 });
 
+export const locationSourceSchema = z.enum(["capacitor-android", "browser-pwa", "demo-seed"]);
+export const locationModeSchema = z.enum(["one-shot", "foreground-watch", "background-service"]);
+
+export const demoLocationPointSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  userName: z.string(),
+  lat: z.number(),
+  lng: z.number(),
+  accuracyMeters: z.number().nullable(),
+  source: locationSourceSchema,
+  mode: locationModeSchema,
+  simulated: z.boolean().optional(),
+  capturedAt: z.string(),
+  receivedAt: z.string(),
+});
+
 export const demoAuditLogSchema = z.object({
   id: z.string(),
   actorName: z.string(),
@@ -93,6 +110,7 @@ export const demoStateSchema = z.object({
   attendance: z.array(demoAttendanceSchema),
   visits: z.array(demoVisitSchema),
   orders: z.array(demoOrderSchema),
+  locations: z.array(demoLocationPointSchema).default([]),
   auditLogs: z.array(demoAuditLogSchema),
   meta: z
     .object({
@@ -108,6 +126,7 @@ export type DemoProduct = z.infer<typeof demoProductSchema>;
 export type DemoAttendance = z.infer<typeof demoAttendanceSchema>;
 export type DemoVisit = z.infer<typeof demoVisitSchema>;
 export type DemoOrder = z.infer<typeof demoOrderSchema>;
+export type DemoLocationPoint = z.infer<typeof demoLocationPointSchema>;
 export type DemoAuditLog = z.infer<typeof demoAuditLogSchema>;
 export type DemoState = z.infer<typeof demoStateSchema>;
 export type VisitOutcome = z.infer<typeof visitOutcomeSchema>;
@@ -153,6 +172,22 @@ export type QueuedOperation =
         notes: string;
         lines: Array<{ productId: string; quantity: number }>;
         createdAt: string;
+      };
+    }
+  | {
+      id: string;
+      type: "location";
+      label: string;
+      queuedAt: string;
+      payload: {
+        userId: string;
+        lat: number;
+        lng: number;
+        accuracyMeters: number | null;
+        source: "capacitor-android" | "browser-pwa" | "demo-seed";
+        mode: "one-shot" | "foreground-watch" | "background-service";
+        simulated?: boolean;
+        capturedAt: string;
       };
     };
 
@@ -286,6 +321,22 @@ export function patchTeamMemberStatus(
   });
 }
 
+export function postLocationPoint(payload: {
+  userId: string;
+  lat: number;
+  lng: number;
+  accuracyMeters: number | null;
+  source: "capacitor-android" | "browser-pwa" | "demo-seed";
+  mode: "one-shot" | "foreground-watch" | "background-service";
+  simulated?: boolean;
+  capturedAt: string;
+}) {
+  return apiRequest<DemoLocationPoint>("/api/v1/demo/locations", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function postSyncBatch(operations: QueuedOperation[]) {
   return apiRequest<{
     syncedCount: number;
@@ -303,6 +354,6 @@ export function postResetDemo() {
   return apiRequest<DemoState>("/api/v1/demo/reset", { method: "POST" });
 }
 
-export function getReportCsvUrl(type: "attendance" | "visits" | "orders"): string {
+export function getReportCsvUrl(type: "attendance" | "visits" | "orders" | "locations"): string {
   return `${publicEnv.apiBaseUrl}/api/v1/demo/reports/${type}.csv`;
 }

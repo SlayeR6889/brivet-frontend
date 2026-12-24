@@ -1,0 +1,245 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  captureOneShotGps,
+  isNativeCapacitor,
+  openDeviceLocationSettings,
+  startBackgroundGpsTracking,
+  startForegroundGpsWatch,
+  stopBackgroundGpsTracking,
+  stopForegroundGpsWatch,
+  type GpsSnapshot,
+} from "@/lib/location";
+
+const GPS_STORAGE_KEY = "brivet_last_gps_snapshot_v1";
+
+export type GpsSyncState = "idle" | "syncing" | "synced" | "queued" | "error";
+
+interface GpsTrackerContextValue {
+  snapshot: GpsSnapshot | null;
+  watchId: string | null;
+  bgWatcherId: string | null;
+  busy: boolean;
+  startingWatch: boolean;
+  startingBg: boolean;
+  error: string | null;
+  isNative: boolean;
+  syncState: GpsSyncState;
+  syncMessage: string | null;
+  isTrackingActive: boolean;
+  captureOnce: () => Promise<void>;
+  toggleForegroundWatch: () => Promise<void>;
+  toggleBackgroundTracking: () => Promise<void>;
+  openLocationSettings: () => Promise<void>;
+  clearError: () => void;
+}
+
+const GpsTrackerContext = createContext<GpsTrackerContextValue | null>(null);
+
+interface GpsProviderProps {
+  children: ReactNode;
+  onPointCaptured?: (snapshot: GpsSnapshot) => Promise<{
+    state: GpsSyncState;
+    message?: string;
+  }>;
+}
+
+export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
+  const [snapshot, setSnapshot] = useState<GpsSnapshot | null>(null);
+  const [watchId, setWatchId] = useState<string | null>(null);
+  const [bgWatcherId, setBgWatcherId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [startingWatch, setStartingWatch] = useState(false);
+  const [startingBg, setStartingBg] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [isNative, setIsNative] = useState(false);
+  const [syncState, setSyncState] = useState<GpsSyncState>("idle");
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+
+  const onPointCapturedRef = useRef(onPointCaptured);
+  const watchIdRef = useRef<string | null>(null);
+  const bgWatcherIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    onPointCapturedRef.current = onPointCaptured;
+  }, [onPointCaptured]);
+
+  useEffect(() => {
+    setIsNative(isNativeCapacitor());
+    try {
+      const saved = window.localStorage.getItem(GPS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as GpsSnapshot;
+        if (typeof parsed.lat === "number" && typeof parsed.lng === "number") {
+          setSnapshot(parsed);
+        }
+      }
+    } catch {
+      // Ignore invalid saved snapshot.
+    }
+  }, []);
+
+  const persistAndSync = useCallback(async (next: GpsSnapshot) => {
+    setSnapshot(next);
+    try {
+      window.localStorage.setItem(GPS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota issues.
+    }
+
+    const handler = onPointCapturedRef.current;
+    if (!handler) return;
+
+    setSyncState("syncing");
+    try {
+      const res = await handler(next);
+      setSyncState(res.state);
+      setSyncMessage(res.message ?? null);
+    } catch {
+      setSyncState("error");
+      setSyncMessage("Could not sync GPS point to server.");
+    }
+  }, []);
+
+  const captureOnce = useCallback(async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    const res = await captureOneShotGps();
+    setBusy(false);
+
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    await persistAndSync(res.snapshot);
+  }, [busy, persistAndSync]);
+
+  const toggleForegroundWatch = useCallback(async () => {
+    if (startingWatch) return;
+    setError(null);
+
+    if (watchIdRef.current) {
+      const currentId = watchIdRef.current;
+      watchIdRef.current = null;
+      setWatchId(null);
+      await stopForegroundGpsWatch(currentId);
+      return;
+    }
+
+    setStartingWatch(true);
+    const res = await startForegroundGpsWatch((update) => {
+      if (!update.ok) {
+        setError(update.message);
+        return;
+      }
+      setError(null);
+      void persistAndSync(update.snapshot);
+    });
+    setStartingWatch(false);
+
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+
+    watchIdRef.current = res.watchId;
+    setWatchId(res.watchId);
+  }, [startingWatch, persistAndSync]);
+
+  const toggleBackgroundTracking = useCallback(async () => {
+    if (startingBg) return;
+    setError(null);
+
+    if (bgWatcherIdRef.current) {
+      const currentId = bgWatcherIdRef.current;
+      bgWatcherIdRef.current = null;
+      setBgWatcherId(null);
+      await stopBackgroundGpsTracking(currentId);
+      return;
+    }
+
+    setStartingBg(true);
+    const res = await startBackgroundGpsTracking((update) => {
+      if (!update.ok) {
+        setError(update.message);
+        return;
+      }
+      setError(null);
+      void persistAndSync(update.snapshot);
+    });
+    setStartingBg(false);
+
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+
+    bgWatcherIdRef.current = res.watcherId;
+    setBgWatcherId(res.watcherId);
+  }, [startingBg, persistAndSync]);
+
+  const openLocationSettings = useCallback(async () => {
+    await openDeviceLocationSettings();
+  }, []);
+
+  const clearError = useCallback(() => setError(null), []);
+
+  const value = useMemo<GpsTrackerContextValue>(
+    () => ({
+      snapshot,
+      watchId,
+      bgWatcherId,
+      busy,
+      startingWatch,
+      startingBg,
+      error,
+      isNative,
+      syncState,
+      syncMessage,
+      isTrackingActive: Boolean(watchId || bgWatcherId),
+      captureOnce,
+      toggleForegroundWatch,
+      toggleBackgroundTracking,
+      openLocationSettings,
+      clearError,
+    }),
+    [
+      snapshot,
+      watchId,
+      bgWatcherId,
+      busy,
+      startingWatch,
+      startingBg,
+      error,
+      isNative,
+      syncState,
+      syncMessage,
+      captureOnce,
+      toggleForegroundWatch,
+      toggleBackgroundTracking,
+      openLocationSettings,
+      clearError,
+    ],
+  );
+
+  return <GpsTrackerContext.Provider value={value}>{children}</GpsTrackerContext.Provider>;
+}
+
+export function useGpsTracker() {
+  const ctx = useContext(GpsTrackerContext);
+  if (!ctx) {
+    throw new Error("useGpsTracker must be used inside GpsProvider.");
+  }
+  return ctx;
+}
