@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { KeyRound, Lock, Mail, ShieldCheck } from "lucide-react";
+import { Command, KeyRound, Loader2, ShieldCheck } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   fetchAuthConfig,
   loginWithPassword,
@@ -75,171 +79,218 @@ export function LoginScreen({ onAuthenticated }: LoginScreenProps) {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[#0f1f38] px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl sm:p-8">
-        <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#2563eb] text-lg font-bold text-white">
-            B
+    <div className="relative grid min-h-screen w-full lg:grid-cols-2">
+      {/* Left showcase panel (shadcn Authentication style) */}
+      <div className="relative hidden flex-col justify-between overflow-hidden bg-zinc-950 p-10 text-white lg:flex">
+        <div className="bg-grid-zinc pointer-events-none absolute inset-0 opacity-60" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/40 to-zinc-950/80" />
+
+        <div className="relative z-10 flex items-center gap-2.5 text-lg font-medium tracking-tight">
+          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-white text-zinc-950">
+            <Command className="h-4 w-4" />
           </span>
-          <div>
-            <h1 className="text-xl font-bold text-[#0f1f38]">Brivet Sign In</h1>
-            <p className="text-xs text-slate-500">Email &amp; OTP authentication · RBAC secured</p>
+          <span>Brivet</span>
+        </div>
+
+        <div className="relative z-10 max-w-md space-y-4">
+          <blockquote className="space-y-3">
+            <p className="text-lg leading-relaxed font-normal text-zinc-100">
+              &ldquo;Brivet gives our operations team clear visibility across every shift, outlet
+              visit, order, and live field route without slowing reps down.&rdquo;
+            </p>
+            <footer className="text-sm text-zinc-400">
+              Field-Force Operations · Secured with RBAC &amp; JWT
+            </footer>
+          </blockquote>
+        </div>
+      </div>
+
+      {/* Right auth form panel */}
+      <div className="relative flex min-h-screen flex-col items-center justify-center bg-background px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-10">
+        {/* Mobile brand mark */}
+        <div className="mb-8 flex items-center gap-2 text-lg font-semibold tracking-tight text-foreground lg:hidden">
+          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-zinc-900 text-white">
+            <Command className="h-4 w-4" />
+          </span>
+          <span>Brivet</span>
+        </div>
+
+        <div className="mx-auto flex w-full max-w-[360px] flex-col justify-center space-y-6">
+          <div className="flex flex-col space-y-1.5 text-center">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+              Sign in to your account
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Enter your work email below to access Brivet
+            </p>
           </div>
-        </div>
 
-        <div className="mt-6 grid grid-cols-2 rounded-lg bg-slate-100 p-1 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => {
-              setMode("password");
+          <Tabs
+            value={mode}
+            onValueChange={(value) => {
+              setMode(value as "password" | "otp");
               setError(null);
               setInfo(null);
             }}
-            className={`min-h-[38px] rounded-md transition ${
-              mode === "password" ? "bg-white text-[#0f1f38] shadow-xs" : "text-slate-600"
-            }`}
+            className="w-full"
           >
-            Email &amp; Password
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode("otp");
-              setError(null);
-              setInfo(null);
-            }}
-            className={`min-h-[38px] rounded-md transition ${
-              mode === "otp" ? "bg-white text-[#0f1f38] shadow-xs" : "text-slate-600"
-            }`}
-          >
-            Email OTP
-          </button>
-        </div>
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="password">Password</TabsTrigger>
+              <TabsTrigger value="otp">Email OTP</TabsTrigger>
+            </TabsList>
 
-        {error && (
-          <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-red-700">
-            {error}
-          </p>
-        )}
-
-        {info && (
-          <p className="mt-4 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2.5 text-xs font-medium text-teal-800">
-            {info}
-          </p>
-        )}
-
-        {mode === "password" ? (
-          <form onSubmit={(e) => void handlePasswordSubmit(e)} className="mt-5 space-y-4">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Email Address</label>
-              <div className="relative">
-                <Mail className="absolute top-3 left-3 h-4 w-4 text-slate-400" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@brivet.com"
-                  className="min-h-[44px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm text-[#0f1f38]"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Password</label>
-              <div className="relative">
-                <Lock className="absolute top-3 left-3 h-4 w-4 text-slate-400" />
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter password"
-                  className="min-h-[44px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm text-[#0f1f38]"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={busy}
-              className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#2563eb] text-sm font-semibold text-white hover:bg-[#1d4ed8] disabled:opacity-60"
-            >
-              <ShieldCheck className="h-4 w-4" />
-              {busy ? "Signing in..." : "Sign In"}
-            </button>
-          </form>
-        ) : (
-          <div className="mt-5 space-y-4">
-            {config && !config.emailOtpReady && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                Email OTP provider is not configured on the backend yet. Add{" "}
-                <code className="rounded bg-amber-100 px-1">RESEND_API_KEY</code> (or SMTP) in
-                Railway to enable inbox codes.
+            {error && (
+              <div
+                role="alert"
+                className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-red-700"
+              >
+                {error}
               </div>
             )}
 
-            <form onSubmit={(e) => void handleSendOtp(e)} className="space-y-3">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Email Address
-                </label>
-                <div className="relative">
-                  <Mail className="absolute top-3 left-3 h-4 w-4 text-slate-400" />
-                  <input
+            {info && (
+              <div
+                role="status"
+                className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-medium text-emerald-800"
+              >
+                {info}
+              </div>
+            )}
+
+            <TabsContent value="password" className="mt-4">
+              <form onSubmit={(e) => void handlePasswordSubmit(e)} className="grid gap-4">
+                <div className="grid gap-2">
+                  <Label htmlFor="login-email">Email</Label>
+                  <Input
+                    id="login-email"
                     type="email"
+                    autoCapitalize="none"
+                    autoComplete="email"
+                    autoCorrect="off"
                     required
+                    disabled={busy}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@brivet.com"
-                    className="min-h-[44px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm text-[#0f1f38]"
+                    placeholder="name@brivet.com"
                   />
                 </div>
-              </div>
-              <button
-                type="submit"
-                disabled={busy}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#0f1f38] text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
-              >
-                <KeyRound className="h-4 w-4" />
-                {busy ? "Sending..." : otpSent ? "Resend 6-digit Code" : "Send Login Code"}
-              </button>
-            </form>
 
-            {otpSent && (
-              <form
-                onSubmit={(e) => void handleVerifyOtp(e)}
-                className="space-y-3 border-t border-slate-200 pt-4"
-              >
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">
-                    6-Digit Login Code
-                  </label>
-                  <input
-                    inputMode="numeric"
-                    maxLength={6}
+                <div className="grid gap-2">
+                  <Label htmlFor="login-password">Password</Label>
+                  <Input
+                    id="login-password"
+                    type="password"
+                    autoComplete="current-password"
                     required
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))}
-                    placeholder="123456"
-                    className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-center font-mono text-lg tracking-[0.4em] text-[#0f1f38]"
+                    disabled={busy}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter your password"
                   />
                 </div>
-                <button
-                  type="submit"
-                  disabled={busy || otpCode.length !== 6}
-                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#2563eb] text-sm font-semibold text-white hover:bg-[#1d4ed8] disabled:opacity-60"
-                >
-                  {busy ? "Verifying..." : "Verify & Sign In"}
-                </button>
-              </form>
-            )}
-          </div>
-        )}
 
-        <p className="mt-6 text-center text-[11px] text-slate-500">
-          Only email-based sign-in is enabled. Sessions use rotating JWT tokens.
-        </p>
+                <Button type="submit" disabled={busy} className="mt-1 h-10 w-full">
+                  {busy ? (
+                    <>
+                      <Loader2 className="animate-spin" />
+                      Signing in...
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck />
+                      Sign in with Email
+                    </>
+                  )}
+                </Button>
+              </form>
+            </TabsContent>
+
+            <TabsContent value="otp" className="mt-4 space-y-4">
+              {config && !config.emailOtpReady && (
+                <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-800">
+                  Email OTP sender is not configured yet. Connect an email provider in Railway to
+                  receive inbox codes, or sign in with your password.
+                </div>
+              )}
+
+              <form onSubmit={(e) => void handleSendOtp(e)} className="grid gap-3">
+                <div className="grid gap-2">
+                  <Label htmlFor="otp-email">Email</Label>
+                  <Input
+                    id="otp-email"
+                    type="email"
+                    autoCapitalize="none"
+                    autoComplete="email"
+                    required
+                    disabled={busy}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@brivet.com"
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  variant={otpSent ? "outline" : "default"}
+                  disabled={busy}
+                  className="h-10 w-full"
+                >
+                  {busy && !otpSent ? (
+                    <>
+                      <Loader2 className="animate-spin" />
+                      Sending code...
+                    </>
+                  ) : (
+                    <>
+                      <KeyRound />
+                      {otpSent ? "Resend 6-digit Code" : "Send Login Code"}
+                    </>
+                  )}
+                </Button>
+              </form>
+
+              {otpSent && (
+                <form
+                  onSubmit={(e) => void handleVerifyOtp(e)}
+                  className="grid gap-3 border-t border-border pt-4"
+                >
+                  <div className="grid gap-2">
+                    <Label htmlFor="otp-code">6-digit code</Label>
+                    <Input
+                      id="otp-code"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      disabled={busy}
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))}
+                      placeholder="123456"
+                      className="text-center font-mono text-base tracking-[0.45em]"
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    disabled={busy || otpCode.length !== 6}
+                    className="h-10 w-full"
+                  >
+                    {busy ? (
+                      <>
+                        <Loader2 className="animate-spin" />
+                        Verifying...
+                      </>
+                    ) : (
+                      "Verify & Sign In"
+                    )}
+                  </Button>
+                </form>
+              )}
+            </TabsContent>
+          </Tabs>
+
+          <p className="px-4 text-center text-xs leading-relaxed text-muted-foreground">
+            Protected by email-only authentication and rotating JWT sessions. Access is scoped by
+            your assigned workspace role.
+          </p>
+        </div>
       </div>
     </div>
   );

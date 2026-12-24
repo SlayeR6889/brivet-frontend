@@ -10,13 +10,13 @@ const inter = Inter({
 });
 
 export const viewport: Viewport = {
-  themeColor: "#0f1f38",
+  themeColor: "#09090b",
   viewportFit: "cover",
 };
 
 export const metadata: Metadata = {
-  title: "Brivet — Starter Demo (Field-Force Management)",
-  description: "Interactive Brivet PWA with Capacitor Android GPS support.",
+  title: "Brivet — Field-Force Management",
+  description: "Brivet field-force management platform with real-time GPS tracking and RBAC.",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
@@ -32,7 +32,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={inter.variable}>
-      <body className="min-h-screen font-sans antialiased">
+      <body className="min-h-screen bg-background font-sans text-foreground antialiased selection:bg-zinc-900 selection:text-white">
         <PwaRegister />
         {children}
       </body>

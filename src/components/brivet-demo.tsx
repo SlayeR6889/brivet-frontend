@@ -6,9 +6,11 @@ import {
   Check,
   ClipboardList,
   Clock3,
+  Command,
   Download,
   Home,
   LayoutDashboard,
+  Loader2,
   LogOut,
   MapPinOff,
   Menu,
@@ -17,6 +19,7 @@ import {
   Plus,
   RefreshCw,
   Route,
+  Search,
   Settings,
   ShieldCheck,
   ShoppingCart,
@@ -33,6 +36,29 @@ import { GpsProvider, useGpsTracker, type GpsSyncState } from "@/components/gps-
 import { GpsTrackerCard } from "@/components/gps-tracker-card";
 import { LoginScreen } from "@/components/login-screen";
 import { StatusBadge } from "@/components/status-badge";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import { getStoredSession, logoutSession, type AuthSession } from "@/lib/auth";
 import {
   downloadReportCsv,
@@ -53,6 +79,7 @@ import {
 } from "@/lib/demo-api";
 import { publicEnv } from "@/lib/env";
 import type { GpsSnapshot } from "@/lib/location";
+import { cn } from "@/lib/utils";
 
 type ViewMode = "employee" | "admin";
 type EmployeeTab = "home" | "attendance" | "visits" | "orders" | "profile";
@@ -92,6 +119,15 @@ function formatInr(amount: number): string {
   }).format(amount);
 }
 
+function getInitials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
 const EMPLOYEE_TABS: Array<{ id: EmployeeTab; label: string; icon: typeof Home }> = [
   { id: "home", label: "Home", icon: Home },
   { id: "attendance", label: "Attendance", icon: Clock3 },
@@ -111,20 +147,39 @@ const ADMIN_TABS: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashbo
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
+const ADMIN_TITLES: Record<AdminTab, { title: string; description: string }> = {
+  dashboard: { title: "Dashboard", description: "Live overview of your field team and orders." },
+  journey: { title: "Journey", description: "End-to-end GPS trail and activity timeline." },
+  team: {
+    title: "Team Management",
+    description: "Invite members, assign roles, and manage access.",
+  },
+  attendance: {
+    title: "Attendance",
+    description: "Daily check-in and check-out logs across your team.",
+  },
+  visits: { title: "Visits", description: "Manual outlet visit records submitted by field reps." },
+  orders: { title: "Orders", description: "Search, filter, and review submitted field orders." },
+  reports: { title: "Reports", description: "Download authenticated CSV exports from MongoDB." },
+  settings: { title: "Settings", description: "Backend health, database status, and security." },
+};
+
 function ActiveGpsHeaderPill({ onOpen }: { onOpen: () => void }) {
   const { watchId, bgWatcherId } = useGpsTracker();
   if (!watchId && !bgWatcherId) return null;
 
   return (
-    <button
+    <Button
       type="button"
+      variant="outline"
+      size="sm"
       onClick={onOpen}
-      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-teal-500/20 px-2.5 text-xs font-semibold text-teal-200 ring-1 ring-teal-300/40 hover:bg-teal-500/30"
+      className="h-8 border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800"
     >
-      <span className="h-2 w-2 rounded-full bg-teal-300" />
+      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
       <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
       <span>{bgWatcherId ? "BG GPS Live" : "GPS Live"}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -567,8 +622,8 @@ export function BrivetDemo() {
 
   if (!authReady) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0f1f38] text-white">
-        <RefreshCw className="h-6 w-6 animate-spin text-[#2563eb]" />
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -585,597 +640,628 @@ export function BrivetDemo() {
     );
   }
 
+  const offlineBanner = (simulateOffline || queue.length > 0) && (
+    <div className="border-b border-amber-200 bg-amber-50/90">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs text-amber-900 sm:px-6">
+        <div className="flex items-center gap-2">
+          <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+          <span>
+            {simulateOffline
+              ? "Offline mode active. New actions queue locally until reconnected."
+              : `${queue.length} record(s) queued offline and ready to sync.`}
+          </span>
+        </div>
+        {queue.length > 0 && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={simulateOffline || syncing}
+            onClick={() => void handleSyncQueue()}
+            className="h-7 border-amber-300 bg-white text-xs text-amber-900 hover:bg-amber-100"
+          >
+            <RefreshCw className={cn("h-3 w-3", syncing && "animate-spin")} />
+            {syncing ? "Syncing..." : `Sync now (${queue.length})`}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+
+  const toastEl = toast && (
+    <div className="fixed right-4 bottom-20 z-50 max-w-sm rounded-lg border bg-popover px-3.5 py-2.5 text-xs font-medium text-popover-foreground shadow-lg lg:bottom-6">
+      <div className="flex items-center gap-2">
+        <span
+          className={cn(
+            "h-2 w-2 shrink-0 rounded-full",
+            toast.kind === "ok"
+              ? "bg-emerald-500"
+              : toast.kind === "warn"
+                ? "bg-amber-500"
+                : "bg-red-500",
+          )}
+        />
+        <span>{toast.text}</span>
+      </div>
+    </div>
+  );
+
+  const headerActions = (
+    <div className="flex flex-wrap items-center gap-2">
+      <ActiveGpsHeaderPill
+        onOpen={() => {
+          setViewMode("employee");
+          setEmployeeTab("home");
+        }}
+      />
+      <Button
+        type="button"
+        variant={simulateOffline ? "secondary" : "outline"}
+        size="sm"
+        onClick={() => setSimulateOffline((prev) => !prev)}
+        className={cn(
+          "h-8 text-xs",
+          simulateOffline && "border-amber-200 bg-amber-100 text-amber-900 hover:bg-amber-200",
+        )}
+      >
+        {simulateOffline ? (
+          <>
+            <WifiOff className="h-3.5 w-3.5" /> Offline
+          </>
+        ) : (
+          <>
+            <Wifi className="h-3.5 w-3.5 text-emerald-600" /> Online
+          </>
+        )}
+      </Button>
+
+      {isAdmin && (
+        <div className="inline-flex h-8 items-center rounded-md border bg-muted p-0.5">
+          <button
+            type="button"
+            onClick={() => setViewMode("employee")}
+            className={cn(
+              "h-full rounded-[5px] px-2.5 text-xs font-medium transition-all cursor-pointer",
+              viewMode === "employee"
+                ? "bg-background text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            Employee
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("admin")}
+            className={cn(
+              "h-full rounded-[5px] px-2.5 text-xs font-medium transition-all cursor-pointer",
+              viewMode === "admin"
+                ? "bg-background text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            Admin
+          </button>
+        </div>
+      )}
+
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        onClick={() => void handleLogout()}
+        className="h-8 text-xs text-muted-foreground hover:text-foreground"
+      >
+        <LogOut className="h-3.5 w-3.5" />
+        <span className="hidden sm:inline">Sign Out</span>
+      </Button>
+    </div>
+  );
+
   return (
     <GpsProvider onPointCaptured={handleLocationCaptured}>
-      <div className="min-h-screen bg-[#f1f5f9] pb-[env(safe-area-inset-bottom)] text-[#1e293b]">
-        {/* Sticky Navy Top Header */}
-        <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0f1f38] text-white shadow-sm">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sm:px-6">
-            <div className="flex items-center gap-3">
-              {isAdmin && viewMode === "admin" && (
-                <button
-                  type="button"
-                  onClick={() => setDrawerOpen(true)}
-                  aria-label="Open admin menu"
-                  className="flex h-10 w-10 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20 lg:hidden"
-                >
-                  <Menu className="h-5 w-5" />
-                </button>
-              )}
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#2563eb] text-base font-bold">
-                B
-              </span>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-base font-semibold leading-tight">Brivet</span>
-                  <span className="rounded-full bg-blue-400/20 px-2 py-0.5 text-[11px] font-medium capitalize text-blue-200 ring-1 ring-blue-300/30">
-                    {session.user.role}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-300">{session.user.email}</p>
-              </div>
-            </div>
+      <div className="min-h-screen bg-background pb-[env(safe-area-inset-bottom)] text-foreground">
+        {toastEl}
 
-            <div className="flex flex-wrap items-center gap-2">
-              <ActiveGpsHeaderPill
-                onOpen={() => {
-                  setViewMode("employee");
-                  setEmployeeTab("home");
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => setSimulateOffline((prev) => !prev)}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition ${
-                  simulateOffline
-                    ? "bg-amber-500 text-slate-950 hover:bg-amber-400"
-                    : "bg-white/10 text-slate-100 hover:bg-white/20"
-                }`}
-              >
-                {simulateOffline ? (
-                  <>
-                    <WifiOff className="h-3.5 w-3.5" /> Offline Mode
-                  </>
-                ) : (
-                  <>
-                    <Wifi className="h-3.5 w-3.5" /> Online
-                  </>
-                )}
-              </button>
-
-              {isAdmin && (
-                <div className="inline-flex rounded-lg bg-white/10 p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("employee")}
-                    className={`min-h-[34px] rounded-md px-3 text-xs font-semibold transition ${
-                      viewMode === "employee"
-                        ? "bg-[#2563eb] text-white"
-                        : "text-slate-200 hover:text-white"
-                    }`}
-                  >
-                    Employee
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("admin")}
-                    className={`min-h-[34px] rounded-md px-3 text-xs font-semibold transition ${
-                      viewMode === "admin"
-                        ? "bg-[#2563eb] text-white"
-                        : "text-slate-200 hover:text-white"
-                    }`}
-                  >
-                    Admin
-                  </button>
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => void handleLogout()}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-white/10 px-3 text-xs font-medium text-slate-100 hover:bg-red-500/30"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Sign Out</span>
-              </button>
-            </div>
-          </div>
-        </header>
-
-        {/* Offline / Pending Sync Banner */}
-        {(simulateOffline || queue.length > 0) && (
-          <div className="border-b border-amber-200 bg-amber-50">
-            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm text-amber-900 sm:px-6">
-              <div className="flex items-center gap-2">
-                <WifiOff className="h-4 w-4 shrink-0 text-amber-700" />
-                <span>
-                  {simulateOffline
-                    ? "Simulated offline mode active. New check-ins, visits, and orders queue locally."
-                    : `${queue.length} record(s) queued offline and ready to sync to the backend.`}
-                </span>
-              </div>
-              {queue.length > 0 && (
-                <button
-                  type="button"
-                  disabled={simulateOffline || syncing}
-                  onClick={handleSyncQueue}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-amber-700 px-3 text-xs font-semibold text-white hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-                  {syncing ? "Syncing..." : `Sync now (${queue.length})`}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Toast */}
-        {toast && (
-          <div className="fixed right-4 bottom-20 z-50 max-w-sm rounded-xl border px-4 py-3 text-sm font-medium shadow-lg lg:bottom-6 bg-white border-slate-200 text-[#0f1f38]">
-            <div className="flex items-center gap-2">
-              <span
-                className={`h-2.5 w-2.5 rounded-full ${
-                  toast.kind === "ok"
-                    ? "bg-teal-500"
-                    : toast.kind === "warn"
-                      ? "bg-amber-500"
-                      : "bg-red-500"
-                }`}
-              />
-              <span>{toast.text}</span>
-            </div>
-          </div>
-        )}
-
-        {/* Loading / Error states */}
         {loading && !demoState ? (
-          <div className="mx-auto max-w-3xl px-4 py-16 text-center">
-            <RefreshCw className="mx-auto h-7 w-7 animate-spin text-[#2563eb]" />
-            <p className="mt-3 text-sm text-slate-600">
-              Connecting to Brivet API ({publicEnv.apiBaseUrl})...
-            </p>
+          <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-4 text-center">
+            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+            <p className="text-sm text-muted-foreground">Connecting to Brivet API...</p>
           </div>
         ) : error && !demoState ? (
-          <div className="mx-auto max-w-xl space-y-4 px-4 py-8">
-            <div className="rounded-xl border border-red-200 bg-white p-6 shadow-xs">
-              <StatusBadge status="Offline" />
-              <h2 className="mt-3 text-lg font-semibold text-[#0f1f38]">
-                Backend API is not reachable
-              </h2>
-              <p className="mt-1 text-sm text-slate-600">{error}</p>
-              <p className="mt-2 text-xs text-slate-500">
-                Expected API URL:{" "}
-                <code className="rounded bg-slate-100 px-1">{publicEnv.apiBaseUrl}</code>
-              </p>
-              <button
-                type="button"
-                onClick={() => void loadData()}
-                className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#2563eb] px-4 text-sm font-semibold text-white hover:bg-[#1d4ed8]"
-              >
-                <RefreshCw className="h-4 w-4" /> Retry Connection
-              </button>
-            </div>
+          <div className="mx-auto max-w-xl space-y-4 px-4 py-12 pt-[max(3rem,env(safe-area-inset-top))]">
+            <Card className="border-red-200">
+              <CardHeader>
+                <div className="mb-2">
+                  <StatusBadge status="Offline" />
+                </div>
+                <CardTitle className="text-lg">Backend API is not reachable</CardTitle>
+                <CardDescription>{error}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <p className="text-xs text-muted-foreground">
+                  Expected URL:{" "}
+                  <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground">
+                    {publicEnv.apiBaseUrl}
+                  </code>
+                </p>
+                <Button type="button" onClick={() => void loadData()}>
+                  <RefreshCw /> Retry Connection
+                </Button>
+              </CardContent>
+            </Card>
             <GpsTrackerCard />
           </div>
         ) : demoState && viewMode === "employee" ? (
-          /* ================= EMPLOYEE VIEW ================= */
-          <div className="mx-auto max-w-2xl px-4 pt-5 pb-[max(6rem,calc(4.5rem+env(safe-area-inset-bottom)))]">
-            {/* Signed-in Employee Identity */}
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
-              <div>
-                <p className="text-xs font-medium text-slate-500">Signed in as</p>
-                <p className="text-sm font-semibold text-[#0f1f38]">{activeEmployee?.name}</p>
+          /* ================= EMPLOYEE MOBILE / PWA VIEW ================= */
+          <div className="min-h-screen bg-zinc-50/50">
+            <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+              <div className="mx-auto flex h-14 max-w-2xl items-center justify-between gap-2 px-4 pt-[env(safe-area-inset-top)]">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-900 text-white">
+                    <Command className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="text-sm font-semibold tracking-tight">Brivet</span>
+                  <Badge variant="secondary" className="text-[11px] capitalize">
+                    {session.user.role}
+                  </Badge>
+                </div>
+                {headerActions}
               </div>
-              <StatusBadge status="Active" />
-            </div>
+              {offlineBanner}
+            </header>
 
-            {employeeTab === "home" && (
-              <div className="space-y-4">
-                {/* Duty Card */}
-                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-medium text-slate-500">Today&apos;s Duty Status</p>
-                      <h2 className="mt-1 text-xl font-bold text-[#0f1f38]">
-                        {employeeOpenShift ? "You are On Duty" : "You are Off Duty"}
-                      </h2>
-                      <p className="mt-1 text-xs text-slate-500">
-                        {employeeOpenShift
-                          ? `Started at ${formatTime(employeeOpenShift.checkInAt)} · Manual timestamp`
-                          : "Tap Start Duty to record a manual timestamp (no GPS)."}
-                      </p>
-                    </div>
-                    <StatusBadge status={employeeOpenShift ? "On Duty" : "Draft"} />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleDutyToggle()}
-                    className={`mt-4 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg text-sm font-semibold text-white transition ${
-                      employeeOpenShift
-                        ? "bg-[#dc2626] hover:bg-red-700"
-                        : "bg-[#2563eb] hover:bg-[#1d4ed8]"
-                    }`}
-                  >
-                    <Clock3 className="h-4 w-4" />
-                    {employeeOpenShift ? "End Duty" : "Start Duty"}
-                  </button>
-                </div>
-
-                {/* GPS Tracker (Capacitor + PWA preview) */}
-                <GpsTrackerCard />
-
-                {/* Starter Notice */}
-                <div className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
-                  <MapPinOff className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
-                  <p>
-                    <strong className="text-[#0f1f38]">Starter (Package 1) scope:</strong>{" "}
-                    attendance and visits on the backend use manual timestamps. One-shot GPS above
-                    is a device preview; background tracking with screen locked requires the Android
-                    Foreground Service plugin in a built APK.
-                  </p>
-                </div>
-
-                {/* KPI Grid */}
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                    <p className="text-xs text-slate-500">My Visits</p>
-                    <p className="mt-1 text-2xl font-bold text-[#0f1f38]">
-                      {employeeVisits.length}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                    <p className="text-xs text-slate-500">My Orders</p>
-                    <p className="mt-1 text-2xl font-bold text-[#0f1f38]">
-                      {employeeOrders.length}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                    <p className="text-xs text-slate-500">Pending Sync</p>
-                    <p className="mt-1 text-2xl font-bold text-amber-700">{queue.length}</p>
+            <main className="mx-auto max-w-2xl space-y-4 px-4 pt-5 pb-[max(6rem,calc(4.75rem+env(safe-area-inset-bottom)))]">
+              <div className="flex items-center justify-between gap-3 px-0.5">
+                <div className="flex items-center gap-2.5">
+                  <Avatar className="h-8 w-8">
+                    <AvatarFallback>{getInitials(activeEmployee?.name ?? "U")}</AvatarFallback>
+                  </Avatar>
+                  <div>
+                    <p className="text-sm font-medium leading-none">{activeEmployee?.name}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">{activeEmployee?.email}</p>
                   </div>
                 </div>
-
-                {/* Quick Actions */}
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setEmployeeTab("visits")}
-                    className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-[#0f1f38] hover:border-[#2563eb] hover:text-[#2563eb]"
-                  >
-                    <Plus className="h-4 w-4" /> Log Visit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEmployeeTab("orders")}
-                    className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-[#0f1f38] hover:border-[#2563eb] hover:text-[#2563eb]"
-                  >
-                    <PackagePlus className="h-4 w-4" /> New Order
-                  </button>
-                </div>
+                <StatusBadge status="Active" />
               </div>
-            )}
 
-            {employeeTab === "attendance" && (
-              <div className="space-y-4">
-                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-lg font-bold text-[#0f1f38]">Attendance</h2>
-                    <StatusBadge status={employeeOpenShift ? "On Duty" : "Draft"} />
-                  </div>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Records manual Start/End Duty timestamps. GPS verification is{" "}
-                    <strong>Starter gated</strong>.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => void handleDutyToggle()}
-                    className={`mt-4 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg text-sm font-semibold text-white ${
-                      employeeOpenShift ? "bg-[#dc2626]" : "bg-[#2563eb]"
-                    }`}
-                  >
-                    {employeeOpenShift ? "End Duty Now" : "Start Duty Now"}
-                  </button>
-                </div>
-
-                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                  <h3 className="text-sm font-semibold text-[#0f1f38]">Shift History</h3>
-                  <div className="mt-3 space-y-2.5">
-                    {demoState.attendance
-                      .filter((a) => a.userId === activeEmployee?.id)
-                      .map((row) => (
-                        <div
-                          key={row.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2.5"
-                        >
-                          <div>
-                            <p className="text-sm font-medium text-[#0f1f38]">{row.date}</p>
-                            <p className="text-xs text-slate-500">
-                              In: {formatTime(row.checkInAt)} · Out:{" "}
-                              {row.checkOutAt ? formatTime(row.checkOutAt) : "Active"}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <StatusBadge status={row.checkOutAt ? "Completed" : "On Duty"} />
-                            <StatusBadge status={row.syncStatus} />
-                          </div>
-                        </div>
-                      ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {employeeTab === "visits" && (
-              <div className="space-y-4">
-                <form
-                  onSubmit={(e) => void handleCreateVisit(e)}
-                  className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-                >
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-lg font-bold text-[#0f1f38]">Log Manual Visit</h2>
-                    <StatusBadge status="Starter gated" />
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    No GPS stamp or visit photo required in Package 1.
-                  </p>
-
-                  {visitError && (
-                    <p className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700 ring-1 ring-red-200">
-                      {visitError}
-                    </p>
-                  )}
-
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
-                      Outlet Name <span className="text-red-600">*</span>
-                    </label>
-                    <input
-                      value={visitOutlet}
-                      onChange={(e) => setVisitOutlet(e.target.value)}
-                      placeholder="e.g., GreenLeaf Wellness Clinic"
-                      className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
-                    />
-                  </div>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700">
-                        Contact Person <span className="text-red-600">*</span>
-                      </label>
-                      <input
-                        value={visitContact}
-                        onChange={(e) => setVisitContact(e.target.value)}
-                        placeholder="Full name"
-                        className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700">Phone</label>
-                      <input
-                        value={visitPhone}
-                        onChange={(e) => setVisitPhone(e.target.value)}
-                        placeholder="Optional"
-                        className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">Outcome</label>
-                    <select
-                      value={visitOutcome}
-                      onChange={(e) => setVisitOutcome(e.target.value as VisitOutcome)}
-                      className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                    >
-                      <option value="Order Discussed">Order Discussed</option>
-                      <option value="Follow-up Scheduled">Follow-up Scheduled</option>
-                      <option value="Product Demo">Product Demo</option>
-                      <option value="General Check-in">General Check-in</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">Notes</label>
-                    <textarea
-                      rows={2}
-                      value={visitNotes}
-                      onChange={(e) => setVisitNotes(e.target.value)}
-                      placeholder="Summary of discussion..."
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#2563eb] text-sm font-semibold text-white hover:bg-[#1d4ed8]"
-                  >
-                    <Plus className="h-4 w-4" />
-                    {simulateOffline ? "Queue Visit Offline" : "Save Visit"}
-                  </button>
-                </form>
-
-                <div className="space-y-2.5">
-                  {employeeVisits.map((visit) => (
-                    <div
-                      key={visit.id}
-                      className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <p className="text-sm font-semibold text-[#0f1f38]">{visit.outletName}</p>
-                          <p className="text-xs text-slate-500">
-                            {visit.contactName} · {formatDateTime(visit.visitedAt)}
-                          </p>
-                        </div>
-                        <StatusBadge status={visit.syncStatus} />
+              {employeeTab === "home" && (
+                <div className="space-y-4">
+                  <Card>
+                    <CardHeader className="flex-row items-start justify-between gap-3 space-y-0 pb-3">
+                      <div className="space-y-1">
+                        <CardDescription className="text-xs">
+                          Today&apos;s Duty Status
+                        </CardDescription>
+                        <CardTitle className="text-xl">
+                          {employeeOpenShift ? "You are On Duty" : "You are Off Duty"}
+                        </CardTitle>
+                        <p className="text-xs text-muted-foreground">
+                          {employeeOpenShift
+                            ? `Started at ${formatTime(employeeOpenShift.checkInAt)} · Manual timestamp`
+                            : "Tap Start Duty to record your shift start."}
+                        </p>
                       </div>
-                      <p className="mt-2 text-xs text-slate-600">
-                        <span className="font-medium text-[#0f1f38]">{visit.outcome}:</span>{" "}
-                        {visit.notes || "No notes added."}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {employeeTab === "orders" && (
-              <div className="space-y-4">
-                <form
-                  onSubmit={(e) => void handleCreateOrder(e)}
-                  className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-                >
-                  <h2 className="text-lg font-bold text-[#0f1f38]">Create Order</h2>
-
-                  {orderError && (
-                    <p className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700 ring-1 ring-red-200">
-                      {orderError}
-                    </p>
-                  )}
-
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
-                      Outlet Name <span className="text-red-600">*</span>
-                    </label>
-                    <input
-                      value={orderOutlet}
-                      onChange={(e) => setOrderOutlet(e.target.value)}
-                      placeholder="e.g., Sunrise Mart"
-                      className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-slate-700">Products *</span>
-                      <button
+                      <StatusBadge status={employeeOpenShift ? "On Duty" : "Draft"} />
+                    </CardHeader>
+                    <CardContent>
+                      <Button
                         type="button"
-                        onClick={() =>
-                          setOrderLines((prev) => [
-                            ...prev,
-                            { productId: demoState.products[0]?.id ?? "prd-1", quantity: 1 },
-                          ])
-                        }
-                        className="text-xs font-semibold text-[#2563eb] hover:underline"
+                        variant={employeeOpenShift ? "destructive" : "default"}
+                        onClick={() => void handleDutyToggle()}
+                        className="h-10 w-full"
                       >
-                        + Add line
-                      </button>
-                    </div>
+                        <Clock3 />
+                        {employeeOpenShift ? "End Duty" : "Start Duty"}
+                      </Button>
+                    </CardContent>
+                  </Card>
 
-                    {orderLines.map((line, index) => (
-                      <div key={index} className="flex items-center gap-2">
-                        <select
-                          value={line.productId}
-                          onChange={(e) =>
-                            setOrderLines((prev) =>
-                              prev.map((l, i) =>
-                                i === index ? { ...l, productId: e.target.value } : l,
-                              ),
-                            )
-                          }
-                          className="min-h-[42px] flex-1 rounded-lg border border-slate-300 bg-white px-2 text-sm"
-                        >
-                          {demoState.products.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} ({formatInr(p.unitPrice)})
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="number"
-                          min={1}
-                          max={999}
-                          value={line.quantity}
-                          onChange={(e) =>
-                            setOrderLines((prev) =>
-                              prev.map((l, i) =>
-                                i === index
-                                  ? { ...l, quantity: Math.max(1, Number(e.target.value) || 1) }
-                                  : l,
-                              ),
-                            )
-                          }
-                          className="min-h-[42px] w-20 rounded-lg border border-slate-300 px-2 text-center text-sm"
-                        />
-                        {orderLines.length > 1 && (
-                          <button
-                            type="button"
-                            aria-label="Remove product line"
-                            onClick={() =>
-                              setOrderLines((prev) => prev.filter((_, i) => i !== index))
-                            }
-                            className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
+                  <GpsTrackerCard />
+
+                  <div className="grid grid-cols-3 gap-3">
+                    <Card>
+                      <CardContent className="p-4">
+                        <p className="text-xs text-muted-foreground">My Visits</p>
+                        <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
+                          {employeeVisits.length}
+                        </p>
+                      </CardContent>
+                    </Card>
+                    <Card>
+                      <CardContent className="p-4">
+                        <p className="text-xs text-muted-foreground">My Orders</p>
+                        <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
+                          {employeeOrders.length}
+                        </p>
+                      </CardContent>
+                    </Card>
+                    <Card>
+                      <CardContent className="p-4">
+                        <p className="text-xs text-muted-foreground">Pending Sync</p>
+                        <p className="mt-1 text-2xl font-semibold tracking-tight text-amber-700 tabular-nums">
+                          {queue.length}
+                        </p>
+                      </CardContent>
+                    </Card>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setEmployeeTab("visits")}
+                      className="h-11 bg-background"
+                    >
+                      <Plus /> Log Visit
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setEmployeeTab("orders")}
+                      className="h-11 bg-background"
+                    >
+                      <PackagePlus /> New Order
+                    </Button>
+                  </div>
+
+                  <div className="flex items-start gap-2.5 rounded-lg border bg-background px-3.5 py-3 text-xs text-muted-foreground">
+                    <MapPinOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <p>
+                      <span className="font-medium text-foreground">Starter scope:</span> attendance
+                      and visits use manual timestamps. Live GPS above syncs to Admin Journey and
+                      supports background tracking inside the Android APK.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {employeeTab === "attendance" && (
+                <div className="space-y-4">
+                  <Card>
+                    <CardHeader className="flex-row items-center justify-between space-y-0">
+                      <div className="space-y-1">
+                        <CardTitle className="text-base">Attendance</CardTitle>
+                        <CardDescription className="text-xs">
+                          Manual Start / End Duty timestamps.
+                        </CardDescription>
                       </div>
+                      <StatusBadge status={employeeOpenShift ? "On Duty" : "Draft"} />
+                    </CardHeader>
+                    <CardContent>
+                      <Button
+                        type="button"
+                        variant={employeeOpenShift ? "destructive" : "default"}
+                        onClick={() => void handleDutyToggle()}
+                        className="h-10 w-full"
+                      >
+                        <Clock3 />
+                        {employeeOpenShift ? "End Duty Now" : "Start Duty Now"}
+                      </Button>
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm">Shift History</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-2">
+                      {demoState.attendance
+                        .filter((a) => a.userId === activeEmployee?.id)
+                        .map((row) => (
+                          <div
+                            key={row.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3.5 py-2.5"
+                          >
+                            <div>
+                              <p className="text-sm font-medium">{row.date}</p>
+                              <p className="text-xs text-muted-foreground">
+                                In: {formatTime(row.checkInAt)} · Out:{" "}
+                                {row.checkOutAt ? formatTime(row.checkOutAt) : "Active"}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <StatusBadge status={row.checkOutAt ? "Completed" : "On Duty"} />
+                              <StatusBadge status={row.syncStatus} />
+                            </div>
+                          </div>
+                        ))}
+                      {demoState.attendance.filter((a) => a.userId === activeEmployee?.id)
+                        .length === 0 && (
+                        <p className="py-6 text-center text-xs text-muted-foreground">
+                          No shifts logged yet.
+                        </p>
+                      )}
+                    </CardContent>
+                  </Card>
+                </div>
+              )}
+
+              {employeeTab === "visits" && (
+                <div className="space-y-4">
+                  <Card>
+                    <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+                      <div className="space-y-1">
+                        <CardTitle className="text-base">Log Manual Visit</CardTitle>
+                        <CardDescription className="text-xs">
+                          No GPS stamp or photo required in Starter.
+                        </CardDescription>
+                      </div>
+                      <StatusBadge status="Starter gated" />
+                    </CardHeader>
+                    <CardContent>
+                      <form onSubmit={(e) => void handleCreateVisit(e)} className="grid gap-3.5">
+                        {visitError && (
+                          <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                            {visitError}
+                          </p>
+                        )}
+                        <div className="grid gap-1.5">
+                          <Label htmlFor="visit-outlet">Outlet Name *</Label>
+                          <Input
+                            id="visit-outlet"
+                            value={visitOutlet}
+                            onChange={(e) => setVisitOutlet(e.target.value)}
+                            placeholder="e.g., GreenLeaf Wellness Clinic"
+                          />
+                        </div>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="grid gap-1.5">
+                            <Label htmlFor="visit-contact">Contact Person *</Label>
+                            <Input
+                              id="visit-contact"
+                              value={visitContact}
+                              onChange={(e) => setVisitContact(e.target.value)}
+                              placeholder="Full name"
+                            />
+                          </div>
+                          <div className="grid gap-1.5">
+                            <Label htmlFor="visit-phone">Phone</Label>
+                            <Input
+                              id="visit-phone"
+                              value={visitPhone}
+                              onChange={(e) => setVisitPhone(e.target.value)}
+                              placeholder="Optional"
+                            />
+                          </div>
+                        </div>
+                        <div className="grid gap-1.5">
+                          <Label htmlFor="visit-outcome">Outcome</Label>
+                          <Select
+                            value={visitOutcome}
+                            onValueChange={(v) => setVisitOutcome(v as VisitOutcome)}
+                          >
+                            <SelectTrigger id="visit-outcome">
+                              <SelectValue placeholder="Select outcome" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Order Discussed">Order Discussed</SelectItem>
+                              <SelectItem value="Follow-up Scheduled">
+                                Follow-up Scheduled
+                              </SelectItem>
+                              <SelectItem value="Product Demo">Product Demo</SelectItem>
+                              <SelectItem value="General Check-in">General Check-in</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="grid gap-1.5">
+                          <Label htmlFor="visit-notes">Notes</Label>
+                          <Textarea
+                            id="visit-notes"
+                            rows={2}
+                            value={visitNotes}
+                            onChange={(e) => setVisitNotes(e.target.value)}
+                            placeholder="Summary of discussion..."
+                          />
+                        </div>
+                        <Button type="submit" className="h-10 w-full">
+                          <Plus />
+                          {simulateOffline ? "Queue Visit Offline" : "Save Visit"}
+                        </Button>
+                      </form>
+                    </CardContent>
+                  </Card>
+
+                  <div className="space-y-2.5">
+                    {employeeVisits.map((visit) => (
+                      <Card key={visit.id}>
+                        <CardContent className="p-4">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-semibold">{visit.outletName}</p>
+                              <p className="text-xs text-muted-foreground">
+                                {visit.contactName} · {formatDateTime(visit.visitedAt)}
+                              </p>
+                            </div>
+                            <StatusBadge status={visit.syncStatus} />
+                          </div>
+                          <p className="mt-2 text-xs text-muted-foreground">
+                            <span className="font-medium text-foreground">{visit.outcome}:</span>{" "}
+                            {visit.notes || "No notes added."}
+                          </p>
+                        </CardContent>
+                      </Card>
                     ))}
                   </div>
+                </div>
+              )}
 
-                  <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2.5 text-sm">
-                    <span className="text-slate-600">Estimated Total</span>
-                    <span className="text-base font-bold text-[#0f1f38]">
-                      {formatInr(orderDraftTotal)}
-                    </span>
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#2563eb] text-sm font-semibold text-white hover:bg-[#1d4ed8]"
-                  >
-                    <ShoppingCart className="h-4 w-4" />
-                    {simulateOffline ? "Queue Order Offline" : "Submit Order"}
-                  </button>
-                </form>
-
-                <div className="space-y-2.5">
-                  {employeeOrders.map((order) => (
-                    <div
-                      key={order.id}
-                      className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <p className="text-sm font-semibold text-[#0f1f38]">
-                            {order.orderNumber} · {order.outletName}
+              {employeeTab === "orders" && (
+                <div className="space-y-4">
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-base">Create Order</CardTitle>
+                      <CardDescription className="text-xs">
+                        Add products and submit for admin review.
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <form onSubmit={(e) => void handleCreateOrder(e)} className="grid gap-3.5">
+                        {orderError && (
+                          <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                            {orderError}
                           </p>
-                          <p className="text-xs text-slate-500">
-                            {order.lines.length} item(s) · {formatDateTime(order.createdAt)}
+                        )}
+                        <div className="grid gap-1.5">
+                          <Label htmlFor="order-outlet">Outlet Name *</Label>
+                          <Input
+                            id="order-outlet"
+                            value={orderOutlet}
+                            onChange={(e) => setOrderOutlet(e.target.value)}
+                            placeholder="e.g., Sunrise Mart"
+                          />
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <Label>Products *</Label>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOrderLines((prev) => [
+                                  ...prev,
+                                  { productId: demoState.products[0]?.id ?? "prd-1", quantity: 1 },
+                                ])
+                              }
+                              className="text-xs font-medium text-foreground underline-offset-4 hover:underline cursor-pointer"
+                            >
+                              + Add line
+                            </button>
+                          </div>
+
+                          {orderLines.map((line, index) => (
+                            <div key={index} className="flex items-center gap-2">
+                              <div className="min-w-0 flex-1">
+                                <Select
+                                  value={line.productId}
+                                  onValueChange={(value) =>
+                                    setOrderLines((prev) =>
+                                      prev.map((l, i) =>
+                                        i === index ? { ...l, productId: value } : l,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  <SelectTrigger>
+                                    <SelectValue placeholder="Choose product" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {demoState.products.map((p) => (
+                                      <SelectItem key={p.id} value={p.id}>
+                                        {p.name} ({formatInr(p.unitPrice)})
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              <Input
+                                type="number"
+                                min={1}
+                                max={999}
+                                value={line.quantity}
+                                onChange={(e) =>
+                                  setOrderLines((prev) =>
+                                    prev.map((l, i) =>
+                                      i === index
+                                        ? {
+                                            ...l,
+                                            quantity: Math.max(1, Number(e.target.value) || 1),
+                                          }
+                                        : l,
+                                    ),
+                                  )
+                                }
+                                className="w-20 text-center tabular-nums"
+                              />
+                              {orderLines.length > 1 && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label="Remove product line"
+                                  onClick={() =>
+                                    setOrderLines((prev) => prev.filter((_, i) => i !== index))
+                                  }
+                                  className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                                >
+                                  <Trash2 />
+                                </Button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="flex items-center justify-between rounded-lg border bg-muted/40 px-3.5 py-2.5 text-sm">
+                          <span className="text-muted-foreground">Estimated Total</span>
+                          <span className="text-base font-semibold tabular-nums">
+                            {formatInr(orderDraftTotal)}
+                          </span>
+                        </div>
+
+                        <Button type="submit" className="h-10 w-full">
+                          <ShoppingCart />
+                          {simulateOffline ? "Queue Order Offline" : "Submit Order"}
+                        </Button>
+                      </form>
+                    </CardContent>
+                  </Card>
+
+                  <div className="space-y-2.5">
+                    {employeeOrders.map((order) => (
+                      <Card key={order.id}>
+                        <CardContent className="p-4">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-semibold">
+                                {order.orderNumber} · {order.outletName}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {order.lines.length} item(s) · {formatDateTime(order.createdAt)}
+                              </p>
+                            </div>
+                            <StatusBadge status={order.status} />
+                          </div>
+                          <p className="mt-2 text-sm font-semibold tabular-nums">
+                            {formatInr(order.totalAmount)}
+                          </p>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {employeeTab === "profile" && (
+                <div className="space-y-4">
+                  <Card>
+                    <CardContent className="flex items-center justify-between gap-4 p-5">
+                      <div className="flex items-center gap-3">
+                        <Avatar className="h-11 w-11">
+                          <AvatarFallback className="text-sm">
+                            {getInitials(activeEmployee?.name ?? "U")}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div>
+                          <h2 className="text-base font-semibold">{activeEmployee?.name}</h2>
+                          <p className="text-xs text-muted-foreground">{activeEmployee?.email}</p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {activeEmployee?.territoryLabel}
                           </p>
                         </div>
-                        <StatusBadge status={order.status} />
                       </div>
-                      <p className="mt-2 text-sm font-bold text-[#0f1f38]">
-                        {formatInr(order.totalAmount)}
-                      </p>
-                    </div>
-                  ))}
+                      <StatusBadge status={activeEmployee?.status ?? "Active"} />
+                    </CardContent>
+                  </Card>
+                  <BackendStatus />
                 </div>
-              </div>
-            )}
+              )}
+            </main>
 
-            {employeeTab === "profile" && (
-              <div className="space-y-4">
-                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                  <h2 className="text-lg font-bold text-[#0f1f38]">{activeEmployee?.name}</h2>
-                  <p className="text-sm text-slate-600">{activeEmployee?.email}</p>
-                  <p className="mt-1 text-xs text-slate-500">{activeEmployee?.territoryLabel}</p>
-                  <div className="mt-3">
-                    <StatusBadge status={activeEmployee?.status ?? "Active"} />
-                  </div>
-                </div>
-
-                <BackendStatus />
-              </div>
-            )}
-
-            {/* 5-Tab Bottom Navigation */}
+            {/* Bottom 5-Tab Navigation */}
             <nav
               aria-label="Employee navigation"
-              className="fixed right-0 bottom-0 left-0 z-30 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]"
+              className="fixed right-0 bottom-0 left-0 z-30 border-t bg-background/95 backdrop-blur pb-[env(safe-area-inset-bottom)] supports-[backdrop-filter]:bg-background/80"
             >
-              <div className="mx-auto grid max-w-2xl grid-cols-5">
+              <div className="mx-auto grid max-w-2xl grid-cols-5 px-1">
                 {EMPLOYEE_TABS.map(({ id, label, icon: Icon }) => {
                   const active = employeeTab === id;
                   return (
@@ -1183,11 +1269,19 @@ export function BrivetDemo() {
                       key={id}
                       type="button"
                       onClick={() => setEmployeeTab(id)}
-                      className={`flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition ${
-                        active ? "text-[#2563eb]" : "text-slate-500 hover:text-[#0f1f38]"
-                      }`}
+                      className={cn(
+                        "flex min-h-[58px] flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors cursor-pointer",
+                        active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+                      )}
                     >
-                      <Icon className="h-5 w-5" aria-hidden="true" />
+                      <span
+                        className={cn(
+                          "flex h-7 w-12 items-center justify-center rounded-full transition-colors",
+                          active && "bg-zinc-900 text-white",
+                        )}
+                      >
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
                       <span>{label}</span>
                     </button>
                   );
@@ -1196,494 +1290,680 @@ export function BrivetDemo() {
             </nav>
           </div>
         ) : demoState ? (
-          /* ================= ADMIN VIEW ================= */
-          <div className="mx-auto flex max-w-7xl">
+          /* ================= ADMIN VIEW (shadcn Sidebar-07 Layout) ================= */
+          <div className="flex min-h-screen w-full bg-zinc-50/40">
             {/* Desktop Sidebar */}
-            <aside className="hidden w-60 shrink-0 border-r border-slate-200 bg-[#0f1f38] text-slate-200 lg:block min-h-[calc(100vh-64px)]">
-              <nav className="space-y-1 p-3" aria-label="Admin sidebar">
-                {ADMIN_TABS.map(({ id, label, icon: Icon }) => {
-                  const active = adminTab === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setAdminTab(id)}
-                      className={`flex min-h-[42px] w-full items-center gap-3 rounded-lg px-3 text-sm font-medium transition ${
-                        active
-                          ? "bg-[#2563eb] text-white"
-                          : "text-slate-200 hover:bg-white/10 hover:text-white"
-                      }`}
-                    >
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                      <span>{label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
+            <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r bg-zinc-50/80 lg:flex">
+              <div className="flex h-14 items-center gap-2.5 border-b px-4">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-zinc-900 text-white">
+                  <Command className="h-3.5 w-3.5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-semibold tracking-tight">Brivet</span>
+                    <Badge variant="secondary" className="h-4 px-1.5 text-[10px] capitalize">
+                      {session.user.role}
+                    </Badge>
+                  </div>
+                  <p className="truncate text-[11px] text-muted-foreground">Field Operations</p>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-3 py-4">
+                <p className="mb-2 px-2 text-[11px] font-medium text-muted-foreground">Workspace</p>
+                <nav className="space-y-0.5" aria-label="Admin sidebar">
+                  {ADMIN_TABS.map(({ id, label, icon: Icon }) => {
+                    const active = adminTab === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setAdminTab(id)}
+                        className={cn(
+                          "flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-sm font-medium transition-colors cursor-pointer",
+                          active
+                            ? "bg-zinc-200/75 text-zinc-950"
+                            : "text-zinc-600 hover:bg-zinc-200/45 hover:text-zinc-950",
+                        )}
+                      >
+                        <Icon
+                          className={cn("h-4 w-4", active ? "text-zinc-950" : "text-zinc-500")}
+                          aria-hidden="true"
+                        />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+
+              <div className="border-t p-3">
+                <div className="flex items-center gap-2.5 rounded-md px-2 py-1.5">
+                  <Avatar className="h-8 w-8">
+                    <AvatarFallback>{getInitials(session.user.name)}</AvatarFallback>
+                  </Avatar>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-medium">{session.user.name}</p>
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      {session.user.email}
+                    </p>
+                  </div>
+                </div>
+              </div>
             </aside>
 
             {/* Mobile Drawer */}
             {drawerOpen && (
               <div className="fixed inset-0 z-40 flex lg:hidden">
                 <div
-                  className="fixed inset-0 bg-slate-900/50"
+                  className="fixed inset-0 bg-zinc-950/40 backdrop-blur-[1px]"
                   onClick={() => setDrawerOpen(false)}
                 />
-                <aside className="relative z-50 w-64 bg-[#0f1f38] p-4 text-white">
-                  <div className="mb-4 flex items-center justify-between">
-                    <span className="font-semibold">Admin Menu</span>
-                    <button
+                <aside className="relative z-50 flex w-64 flex-col border-r bg-background shadow-xl">
+                  <div className="flex h-14 items-center justify-between border-b px-4 pt-[env(safe-area-inset-top)]">
+                    <div className="flex items-center gap-2 font-semibold text-sm">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-900 text-white">
+                        <Command className="h-3.5 w-3.5" />
+                      </span>
+                      Brivet Admin
+                    </div>
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="icon"
                       aria-label="Close menu"
                       onClick={() => setDrawerOpen(false)}
-                      className="rounded p-1 hover:bg-white/10"
                     >
-                      <X className="h-5 w-5" />
-                    </button>
+                      <X />
+                    </Button>
                   </div>
-                  <nav className="space-y-1">
-                    {ADMIN_TABS.map(({ id, label, icon: Icon }) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => {
-                          setAdminTab(id);
-                          setDrawerOpen(false);
-                        }}
-                        className={`flex min-h-[42px] w-full items-center gap-3 rounded-lg px-3 text-sm font-medium ${
-                          adminTab === id ? "bg-[#2563eb] text-white" : "hover:bg-white/10"
-                        }`}
-                      >
-                        <Icon className="h-4 w-4" />
-                        <span>{label}</span>
-                      </button>
-                    ))}
+                  <nav className="flex-1 space-y-0.5 p-3">
+                    {ADMIN_TABS.map(({ id, label, icon: Icon }) => {
+                      const active = adminTab === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            setAdminTab(id);
+                            setDrawerOpen(false);
+                          }}
+                          className={cn(
+                            "flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-sm font-medium transition-colors cursor-pointer",
+                            active
+                              ? "bg-zinc-200/75 text-zinc-950"
+                              : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950",
+                          )}
+                        >
+                          <Icon className="h-4 w-4" />
+                          <span>{label}</span>
+                        </button>
+                      );
+                    })}
                   </nav>
                 </aside>
               </div>
             )}
 
-            {/* Main Admin Content */}
-            <main className="min-w-0 flex-1 space-y-6 p-4 sm:p-6">
-              {adminTab === "dashboard" && (
-                <div className="space-y-6">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h1 className="text-2xl font-bold text-[#0f1f38]">Admin Dashboard</h1>
-                      <p className="text-sm text-slate-600">
-                        Live sample data from{" "}
-                        <code className="rounded bg-slate-200 px-1 text-xs">brivet-backend</code>
-                      </p>
-                    </div>
-                    <button
+            {/* Main Content Column */}
+            <div className="flex min-w-0 flex-1 flex-col">
+              <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+                <div className="flex h-14 items-center justify-between gap-3 px-4 pt-[env(safe-area-inset-top)] sm:px-6">
+                  <div className="flex items-center gap-2.5">
+                    <Button
                       type="button"
-                      onClick={() => void loadData()}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-[#0f1f38] hover:bg-slate-50"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setDrawerOpen(true)}
+                      aria-label="Open admin menu"
+                      className="lg:hidden"
                     >
-                      <RefreshCw className="h-3.5 w-3.5" /> Refresh
-                    </button>
+                      <Menu />
+                    </Button>
+                    <Separator orientation="vertical" className="hidden h-4 lg:block" />
+                    <span className="text-sm font-medium text-foreground">
+                      {ADMIN_TITLES[adminTab].title}
+                    </span>
                   </div>
-
-                  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                      <p className="text-xs font-medium text-slate-500">Active Field Users</p>
-                      <p className="mt-1 text-2xl font-bold text-[#0f1f38]">{kpis.activeUsers}</p>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                      <p className="text-xs font-medium text-slate-500">On Duty Right Now</p>
-                      <p className="mt-1 text-2xl font-bold text-teal-700">{kpis.onDuty}</p>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                      <p className="text-xs font-medium text-slate-500">Manual Visits Logged</p>
-                      <p className="mt-1 text-2xl font-bold text-[#0f1f38]">{kpis.visits}</p>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                      <p className="text-xs font-medium text-slate-500">Total Order Value</p>
-                      <p className="mt-1 text-2xl font-bold text-[#0f1f38]">
-                        {formatInr(kpis.orderValue)}
-                      </p>
-                      <p className="mt-0.5 text-xs text-amber-700">
-                        {kpis.pendingOrders} pending review
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-[#2563eb]">
-                          <Route className="h-5 w-5" />
-                        </span>
-                        <div>
-                          <h2 className="text-sm font-semibold text-[#0f1f38]">
-                            End-to-End Employee Journey
-                          </h2>
-                          <p className="text-xs text-slate-500">
-                            {demoState.locations.length} GPS point(s) synced across{" "}
-                            {new Set(demoState.locations.map((l) => l.userId)).size} employee(s)
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setAdminTab("journey")}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#2563eb] px-3 text-xs font-semibold text-white hover:bg-[#1d4ed8]"
-                      >
-                        <Route className="h-3.5 w-3.5" /> Open Full Journey
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                    <h2 className="text-sm font-semibold text-[#0f1f38]">Recent Audit Activity</h2>
-                    <div className="mt-3 divide-y divide-slate-100">
-                      {demoState.auditLogs.slice(0, 8).map((log) => (
-                        <div
-                          key={log.id}
-                          className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
-                        >
-                          <div>
-                            <span className="font-medium text-[#0f1f38]">{log.actorName}</span>{" "}
-                            <span className="text-slate-600">{log.action.toLowerCase()}</span>{" "}
-                            <span className="font-medium text-slate-700">{log.target}</span>
-                          </div>
-                          <span className="text-xs text-slate-500">
-                            {formatDateTime(log.createdAt)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                  {headerActions}
                 </div>
-              )}
+                {offlineBanner}
+              </header>
 
-              {adminTab === "journey" && (
-                <AdminJourneyView demoState={demoState} onRefresh={loadData} />
-              )}
-
-              {adminTab === "team" && (
-                <div className="space-y-5">
-                  <h1 className="text-2xl font-bold text-[#0f1f38]">Team Management</h1>
-                  <form
-                    onSubmit={(e) => void handleAddTeamMember(e)}
-                    className="grid gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:grid-cols-3"
-                  >
-                    <input
-                      value={newName}
-                      onChange={(e) => setNewName(e.target.value)}
-                      placeholder="Full name *"
-                      className="min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
-                    />
-                    <input
-                      type="email"
-                      value={newEmail}
-                      onChange={(e) => setNewEmail(e.target.value)}
-                      placeholder="Email address *"
-                      className="min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
-                    />
-                    <select
-                      aria-label="User role"
-                      value={newRole}
-                      onChange={(e) =>
-                        setNewRole(e.target.value as "employee" | "admin" | "manager")
-                      }
-                      className="min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                    >
-                      <option value="employee">Employee</option>
-                      <option value="admin">Admin</option>
-                      <option value="manager">Manager (reserved)</option>
-                    </select>
-                    <input
-                      type="password"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Initial password (optional)"
-                      className="min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
-                    />
-                    <input
-                      value={newTerritory}
-                      onChange={(e) => setNewTerritory(e.target.value)}
-                      placeholder="Zone label (optional)"
-                      className="min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
-                    />
-                    <button
-                      type="submit"
-                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-[#2563eb] px-4 text-sm font-semibold text-white hover:bg-[#1d4ed8]"
-                    >
-                      <Plus className="h-4 w-4" /> Add Member
-                    </button>
-                    {teamError && (
-                      <p className="text-xs font-medium text-red-700 sm:col-span-3">{teamError}</p>
-                    )}
-                  </form>
-
-                  <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
-                    <table className="w-full text-left text-sm">
-                      <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
-                        <tr>
-                          <th className="px-4 py-3">Name</th>
-                          <th className="px-4 py-3">Email</th>
-                          <th className="px-4 py-3">Role</th>
-                          <th className="px-4 py-3">Status</th>
-                          <th className="px-4 py-3 text-right">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {demoState.users.map((u) => (
-                          <tr key={u.id}>
-                            <td className="px-4 py-3 font-medium text-[#0f1f38]">{u.name}</td>
-                            <td className="px-4 py-3 text-slate-600">{u.email}</td>
-                            <td className="px-4 py-3">
-                              {u.id === session.user.id ? (
-                                <span className="capitalize text-slate-600">{u.role}</span>
-                              ) : (
-                                <select
-                                  aria-label={`Change role for ${u.name}`}
-                                  value={u.role}
-                                  onChange={(e) =>
-                                    void handleChangeUserRole(
-                                      u.id,
-                                      e.target.value as "employee" | "admin" | "manager",
-                                    )
-                                  }
-                                  className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs capitalize"
-                                >
-                                  <option value="employee">employee</option>
-                                  <option value="admin">admin</option>
-                                  <option value="manager">manager</option>
-                                </select>
-                              )}
-                            </td>
-                            <td className="px-4 py-3">
-                              <StatusBadge status={u.status} />
-                            </td>
-                            <td className="px-4 py-3 text-right">
-                              {u.id !== session.user.id && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleToggleUserStatus(u.id, u.status)}
-                                  className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-[#0f1f38] hover:bg-slate-50"
-                                >
-                                  {u.status === "Active" ? "Deactivate" : "Activate"}
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {adminTab === "attendance" && (
-                <div className="space-y-4">
-                  <h1 className="text-2xl font-bold text-[#0f1f38]">Team Attendance</h1>
-                  <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
-                    <table className="w-full text-left text-sm">
-                      <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
-                        <tr>
-                          <th className="px-4 py-3">Date</th>
-                          <th className="px-4 py-3">Employee</th>
-                          <th className="px-4 py-3">Check In</th>
-                          <th className="px-4 py-3">Check Out</th>
-                          <th className="px-4 py-3">Location</th>
-                          <th className="px-4 py-3">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {demoState.attendance.map((a) => (
-                          <tr key={a.id}>
-                            <td className="px-4 py-3">{a.date}</td>
-                            <td className="px-4 py-3 font-medium text-[#0f1f38]">{a.userName}</td>
-                            <td className="px-4 py-3">{formatTime(a.checkInAt)}</td>
-                            <td className="px-4 py-3">
-                              {a.checkOutAt ? formatTime(a.checkOutAt) : "—"}
-                            </td>
-                            <td className="px-4 py-3">
-                              <StatusBadge status="Starter gated" />
-                            </td>
-                            <td className="px-4 py-3">
-                              <StatusBadge status={a.checkOutAt ? "Completed" : "On Duty"} />
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {adminTab === "visits" && (
-                <div className="space-y-4">
-                  <h1 className="text-2xl font-bold text-[#0f1f38]">Manual Visits</h1>
-                  <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
-                    <table className="w-full text-left text-sm">
-                      <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
-                        <tr>
-                          <th className="px-4 py-3">When</th>
-                          <th className="px-4 py-3">Employee</th>
-                          <th className="px-4 py-3">Outlet</th>
-                          <th className="px-4 py-3">Contact</th>
-                          <th className="px-4 py-3">Outcome</th>
-                          <th className="px-4 py-3">Sync</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {demoState.visits.map((v) => (
-                          <tr key={v.id}>
-                            <td className="px-4 py-3 text-slate-600">
-                              {formatDateTime(v.visitedAt)}
-                            </td>
-                            <td className="px-4 py-3 font-medium text-[#0f1f38]">{v.userName}</td>
-                            <td className="px-4 py-3 font-medium">{v.outletName}</td>
-                            <td className="px-4 py-3 text-slate-600">{v.contactName}</td>
-                            <td className="px-4 py-3 text-slate-600">{v.outcome}</td>
-                            <td className="px-4 py-3">
-                              <StatusBadge status={v.syncStatus} />
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {adminTab === "orders" && (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h1 className="text-2xl font-bold text-[#0f1f38]">Orders</h1>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <input
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Search outlet, employee, or ID..."
-                        className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                      />
-                      <select
-                        value={orderFilter}
-                        onChange={(e) =>
-                          setOrderFilter(
-                            e.target.value as "ALL" | "Pending" | "Approved" | "Rejected",
-                          )
-                        }
-                        className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                      >
-                        <option value="ALL">All Statuses</option>
-                        <option value="Pending">Pending</option>
-                        <option value="Approved">Approved</option>
-                        <option value="Rejected">Rejected</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
-                    <table className="w-full text-left text-sm">
-                      <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
-                        <tr>
-                          <th className="px-4 py-3">Order</th>
-                          <th className="px-4 py-3">Employee</th>
-                          <th className="px-4 py-3">Outlet</th>
-                          <th className="px-4 py-3">Total</th>
-                          <th className="px-4 py-3">Status</th>
-                          <th className="px-4 py-3 text-right">Review</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {filteredOrders.map((o) => (
-                          <tr key={o.id}>
-                            <td className="px-4 py-3 font-semibold text-[#0f1f38]">
-                              {o.orderNumber}
-                            </td>
-                            <td className="px-4 py-3 text-slate-600">{o.userName}</td>
-                            <td className="px-4 py-3">{o.outletName}</td>
-                            <td className="px-4 py-3 font-semibold">{formatInr(o.totalAmount)}</td>
-                            <td className="px-4 py-3">
-                              <StatusBadge status={o.status} />
-                            </td>
-                            <td className="px-4 py-3 text-right">
-                              <div className="inline-flex gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => void handleOrderReview(o.id, "Approved")}
-                                  className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-teal-600 px-2.5 text-xs font-semibold text-white hover:bg-teal-700"
-                                >
-                                  <Check className="h-3.5 w-3.5" /> Approve
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleOrderReview(o.id, "Rejected")}
-                                  className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 text-xs font-semibold text-red-700 hover:bg-red-100"
-                                >
-                                  <X className="h-3.5 w-3.5" /> Reject
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {adminTab === "reports" && (
-                <div className="space-y-4">
-                  <h1 className="text-2xl font-bold text-[#0f1f38]">CSV Reports</h1>
-                  <p className="text-sm text-slate-600">
-                    Generated live by the backend with spreadsheet formula-injection protection.
-                  </p>
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    {(["attendance", "visits", "orders", "locations"] as const).map((type) => (
-                      <button
-                        key={type}
-                        type="button"
-                        onClick={() => {
-                          void downloadReportCsv(type).then((res) => {
-                            if (!res.ok) showToast(res.message, "err");
-                          });
-                        }}
-                        className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 text-left shadow-xs transition hover:border-[#2563eb]"
-                      >
-                        <div>
-                          <h2 className="text-base font-semibold capitalize text-[#0f1f38]">
-                            {type} Report
-                          </h2>
-                          <p className="mt-1 text-xs text-slate-500">Authenticated CSV export</p>
-                        </div>
-                        <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[#2563eb]">
-                          <Download className="h-4 w-4" /> Download .csv
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {adminTab === "settings" && (
-                <div className="space-y-5">
-                  <h1 className="text-2xl font-bold text-[#0f1f38]">Settings &amp; Security</h1>
-
-                  <BackendStatus />
-
-                  <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck className="h-5 w-5 text-[#2563eb]" />
-                      <h2 className="text-sm font-semibold text-[#0f1f38]">
-                        Database &amp; Auth Status
-                      </h2>
-                    </div>
-                    <p className="mt-2 text-sm text-slate-600">
-                      Connected to <strong>MongoDB</strong> with <strong>JWT access tokens</strong>,
-                      rotating refresh tokens, and server-side RBAC (<code>admin</code>,{" "}
-                      <code>employee</code>, and <code>manager</code> ready). Only email &amp;
-                      password / email OTP login methods are enabled.
+              <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 p-4 sm:p-6 lg:p-8">
+                {/* Page Header */}
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h1 className="text-2xl font-semibold tracking-tight">
+                      {ADMIN_TITLES[adminTab].title}
+                    </h1>
+                    <p className="text-sm text-muted-foreground">
+                      {ADMIN_TITLES[adminTab].description}
                     </p>
                   </div>
+                  {adminTab === "dashboard" && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void loadData()}
+                    >
+                      <RefreshCw /> Refresh
+                    </Button>
+                  )}
                 </div>
-              )}
-            </main>
+
+                {adminTab === "dashboard" && (
+                  <div className="space-y-6">
+                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                      <Card>
+                        <CardHeader className="pb-2">
+                          <CardDescription className="text-xs font-medium">
+                            Active Field Users
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                          <div className="text-2xl font-semibold tracking-tight tabular-nums">
+                            {kpis.activeUsers}
+                          </div>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Across {demoState.users.length} total accounts
+                          </p>
+                        </CardContent>
+                      </Card>
+                      <Card>
+                        <CardHeader className="pb-2">
+                          <CardDescription className="text-xs font-medium">
+                            On Duty Right Now
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                          <div className="text-2xl font-semibold tracking-tight text-emerald-700 tabular-nums">
+                            {kpis.onDuty}
+                          </div>
+                          <p className="mt-1 text-xs text-muted-foreground">Active open shifts</p>
+                        </CardContent>
+                      </Card>
+                      <Card>
+                        <CardHeader className="pb-2">
+                          <CardDescription className="text-xs font-medium">
+                            Visits Logged
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                          <div className="text-2xl font-semibold tracking-tight tabular-nums">
+                            {kpis.visits}
+                          </div>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Manual outlet check-ins
+                          </p>
+                        </CardContent>
+                      </Card>
+                      <Card>
+                        <CardHeader className="pb-2">
+                          <CardDescription className="text-xs font-medium">
+                            Total Order Value
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                          <div className="text-2xl font-semibold tracking-tight tabular-nums">
+                            {formatInr(kpis.orderValue)}
+                          </div>
+                          <p className="mt-1 text-xs text-amber-700">
+                            {kpis.pendingOrders} pending review
+                          </p>
+                        </CardContent>
+                      </Card>
+                    </div>
+
+                    <Card>
+                      <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+                        <div className="flex items-center gap-3">
+                          <span className="flex h-10 w-10 items-center justify-center rounded-lg border bg-muted/60 text-foreground">
+                            <Route className="h-5 w-5" />
+                          </span>
+                          <div>
+                            <h2 className="text-sm font-semibold">End-to-End Employee Journey</h2>
+                            <p className="text-xs text-muted-foreground">
+                              {demoState.locations.length} GPS point(s) synced across{" "}
+                              {new Set(demoState.locations.map((l) => l.userId)).size} employee(s)
+                            </p>
+                          </div>
+                        </div>
+                        <Button type="button" size="sm" onClick={() => setAdminTab("journey")}>
+                          <Route /> Open Full Journey
+                        </Button>
+                      </CardContent>
+                    </Card>
+
+                    <Card>
+                      <CardHeader>
+                        <CardTitle className="text-base">Recent Activity</CardTitle>
+                        <CardDescription className="text-xs">
+                          Latest audited actions across your workspace.
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent className="divide-y">
+                        {demoState.auditLogs.slice(0, 8).map((log) => (
+                          <div
+                            key={log.id}
+                            className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm first:pt-0 last:pb-0"
+                          >
+                            <div className="text-muted-foreground">
+                              <span className="font-medium text-foreground">{log.actorName}</span>{" "}
+                              {log.action.toLowerCase()}{" "}
+                              <span className="font-medium text-foreground">{log.target}</span>
+                            </div>
+                            <span className="text-xs text-muted-foreground tabular-nums">
+                              {formatDateTime(log.createdAt)}
+                            </span>
+                          </div>
+                        ))}
+                      </CardContent>
+                    </Card>
+                  </div>
+                )}
+
+                {adminTab === "journey" && (
+                  <AdminJourneyView demoState={demoState} onRefresh={loadData} />
+                )}
+
+                {adminTab === "team" && (
+                  <div className="space-y-6">
+                    <Card>
+                      <CardHeader className="pb-4">
+                        <CardTitle className="text-base">Add Team Member</CardTitle>
+                        <CardDescription className="text-xs">
+                          Create an employee, manager, or admin account in MongoDB.
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        <form
+                          onSubmit={(e) => void handleAddTeamMember(e)}
+                          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+                        >
+                          <div className="grid gap-1.5">
+                            <Label htmlFor="team-name">Full name</Label>
+                            <Input
+                              id="team-name"
+                              value={newName}
+                              onChange={(e) => setNewName(e.target.value)}
+                              placeholder="Aarav Mehta"
+                            />
+                          </div>
+                          <div className="grid gap-1.5">
+                            <Label htmlFor="team-email">Email</Label>
+                            <Input
+                              id="team-email"
+                              type="email"
+                              value={newEmail}
+                              onChange={(e) => setNewEmail(e.target.value)}
+                              placeholder="name@brivet.com"
+                            />
+                          </div>
+                          <div className="grid gap-1.5">
+                            <Label htmlFor="team-role">Role</Label>
+                            <Select
+                              value={newRole}
+                              onValueChange={(value) =>
+                                setNewRole(value as "employee" | "admin" | "manager")
+                              }
+                            >
+                              <SelectTrigger id="team-role">
+                                <SelectValue placeholder="Select role" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="employee">Employee</SelectItem>
+                                <SelectItem value="admin">Admin</SelectItem>
+                                <SelectItem value="manager">Manager (reserved)</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="grid gap-1.5">
+                            <Label htmlFor="team-password">Initial password</Label>
+                            <Input
+                              id="team-password"
+                              type="password"
+                              value={newPassword}
+                              onChange={(e) => setNewPassword(e.target.value)}
+                              placeholder="Optional (min 8 chars)"
+                            />
+                          </div>
+                          <div className="grid gap-1.5">
+                            <Label htmlFor="team-zone">Zone label</Label>
+                            <Input
+                              id="team-zone"
+                              value={newTerritory}
+                              onChange={(e) => setNewTerritory(e.target.value)}
+                              placeholder="Optional territory"
+                            />
+                          </div>
+                          <div className="flex items-end">
+                            <Button type="submit" className="w-full">
+                              <Plus /> Add Member
+                            </Button>
+                          </div>
+                          {teamError && (
+                            <p className="text-xs font-medium text-red-700 sm:col-span-2 lg:col-span-3">
+                              {teamError}
+                            </p>
+                          )}
+                        </form>
+                      </CardContent>
+                    </Card>
+
+                    <Card className="overflow-hidden">
+                      <Table>
+                        <TableHeader>
+                          <TableRow className="bg-muted/40 hover:bg-muted/40">
+                            <TableHead>Member</TableHead>
+                            <TableHead>Email</TableHead>
+                            <TableHead>Role</TableHead>
+                            <TableHead>Status</TableHead>
+                            <TableHead className="text-right">Action</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {demoState.users.map((u) => (
+                            <TableRow key={u.id}>
+                              <TableCell>
+                                <div className="flex items-center gap-2.5">
+                                  <Avatar className="h-8 w-8">
+                                    <AvatarFallback>{getInitials(u.name)}</AvatarFallback>
+                                  </Avatar>
+                                  <span className="font-medium text-foreground">{u.name}</span>
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-muted-foreground">{u.email}</TableCell>
+                              <TableCell>
+                                {u.id === session.user.id ? (
+                                  <Badge variant="secondary" className="capitalize">
+                                    {u.role}
+                                  </Badge>
+                                ) : (
+                                  <Select
+                                    value={u.role}
+                                    onValueChange={(value) =>
+                                      void handleChangeUserRole(
+                                        u.id,
+                                        value as "employee" | "admin" | "manager",
+                                      )
+                                    }
+                                  >
+                                    <SelectTrigger
+                                      aria-label={`Change role for ${u.name}`}
+                                      className="h-8 w-[124px] text-xs capitalize"
+                                    >
+                                      <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value="employee">Employee</SelectItem>
+                                      <SelectItem value="admin">Admin</SelectItem>
+                                      <SelectItem value="manager">Manager</SelectItem>
+                                    </SelectContent>
+                                  </Select>
+                                )}
+                              </TableCell>
+                              <TableCell>
+                                <StatusBadge status={u.status} />
+                              </TableCell>
+                              <TableCell className="text-right">
+                                {u.id !== session.user.id && (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => void handleToggleUserStatus(u.id, u.status)}
+                                  >
+                                    {u.status === "Active" ? "Deactivate" : "Activate"}
+                                  </Button>
+                                )}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </Card>
+                  </div>
+                )}
+
+                {adminTab === "attendance" && (
+                  <Card className="overflow-hidden">
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="bg-muted/40 hover:bg-muted/40">
+                          <TableHead>Date</TableHead>
+                          <TableHead>Employee</TableHead>
+                          <TableHead>Check In</TableHead>
+                          <TableHead>Check Out</TableHead>
+                          <TableHead>Location</TableHead>
+                          <TableHead>Status</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {demoState.attendance.map((a) => (
+                          <TableRow key={a.id}>
+                            <TableCell className="tabular-nums">{a.date}</TableCell>
+                            <TableCell className="font-medium">{a.userName}</TableCell>
+                            <TableCell className="tabular-nums">
+                              {formatTime(a.checkInAt)}
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {a.checkOutAt ? formatTime(a.checkOutAt) : "—"}
+                            </TableCell>
+                            <TableCell>
+                              <StatusBadge status="Starter gated" />
+                            </TableCell>
+                            <TableCell>
+                              <StatusBadge status={a.checkOutAt ? "Completed" : "On Duty"} />
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                        {demoState.attendance.length === 0 && (
+                          <TableRow>
+                            <TableCell
+                              colSpan={6}
+                              className="py-10 text-center text-sm text-muted-foreground"
+                            >
+                              No attendance records yet.
+                            </TableCell>
+                          </TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
+                  </Card>
+                )}
+
+                {adminTab === "visits" && (
+                  <Card className="overflow-hidden">
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="bg-muted/40 hover:bg-muted/40">
+                          <TableHead>When</TableHead>
+                          <TableHead>Employee</TableHead>
+                          <TableHead>Outlet</TableHead>
+                          <TableHead>Contact</TableHead>
+                          <TableHead>Outcome</TableHead>
+                          <TableHead>Sync</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {demoState.visits.map((v) => (
+                          <TableRow key={v.id}>
+                            <TableCell className="text-muted-foreground tabular-nums">
+                              {formatDateTime(v.visitedAt)}
+                            </TableCell>
+                            <TableCell className="font-medium">{v.userName}</TableCell>
+                            <TableCell className="font-medium">{v.outletName}</TableCell>
+                            <TableCell className="text-muted-foreground">{v.contactName}</TableCell>
+                            <TableCell className="text-muted-foreground">{v.outcome}</TableCell>
+                            <TableCell>
+                              <StatusBadge status={v.syncStatus} />
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                        {demoState.visits.length === 0 && (
+                          <TableRow>
+                            <TableCell
+                              colSpan={6}
+                              className="py-10 text-center text-sm text-muted-foreground"
+                            >
+                              No visits logged yet.
+                            </TableCell>
+                          </TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
+                  </Card>
+                )}
+
+                {adminTab === "orders" && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="relative min-w-[220px] flex-1 max-w-sm">
+                        <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-muted-foreground" />
+                        <Input
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="Search outlet, employee, or ID..."
+                          className="pl-9"
+                        />
+                      </div>
+                      <Select
+                        value={orderFilter}
+                        onValueChange={(value) =>
+                          setOrderFilter(value as "ALL" | "Pending" | "Approved" | "Rejected")
+                        }
+                      >
+                        <SelectTrigger className="w-[150px]">
+                          <SelectValue placeholder="All Statuses" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="ALL">All Statuses</SelectItem>
+                          <SelectItem value="Pending">Pending</SelectItem>
+                          <SelectItem value="Approved">Approved</SelectItem>
+                          <SelectItem value="Rejected">Rejected</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <Card className="overflow-hidden">
+                      <Table>
+                        <TableHeader>
+                          <TableRow className="bg-muted/40 hover:bg-muted/40">
+                            <TableHead>Order</TableHead>
+                            <TableHead>Employee</TableHead>
+                            <TableHead>Outlet</TableHead>
+                            <TableHead>Total</TableHead>
+                            <TableHead>Status</TableHead>
+                            <TableHead className="text-right">Review</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {filteredOrders.map((o) => (
+                            <TableRow key={o.id}>
+                              <TableCell className="font-medium tabular-nums">
+                                {o.orderNumber}
+                              </TableCell>
+                              <TableCell className="text-muted-foreground">{o.userName}</TableCell>
+                              <TableCell>{o.outletName}</TableCell>
+                              <TableCell className="font-medium tabular-nums">
+                                {formatInr(o.totalAmount)}
+                              </TableCell>
+                              <TableCell>
+                                <StatusBadge status={o.status} />
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <div className="inline-flex gap-1.5">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={() => void handleOrderReview(o.id, "Approved")}
+                                    className="h-7 bg-emerald-600 px-2.5 text-xs hover:bg-emerald-700"
+                                  >
+                                    <Check className="h-3 w-3" /> Approve
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => void handleOrderReview(o.id, "Rejected")}
+                                    className="h-7 border-red-200 px-2.5 text-xs text-red-700 hover:bg-red-50 hover:text-red-800"
+                                  >
+                                    <X className="h-3 w-3" /> Reject
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                          {filteredOrders.length === 0 && (
+                            <TableRow>
+                              <TableCell
+                                colSpan={6}
+                                className="py-10 text-center text-sm text-muted-foreground"
+                              >
+                                No orders match your filters.
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </Card>
+                  </div>
+                )}
+
+                {adminTab === "reports" && (
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    {(["attendance", "visits", "orders", "locations"] as const).map((type) => (
+                      <Card key={type} className="group transition-colors hover:border-zinc-400">
+                        <CardHeader className="pb-3">
+                          <CardTitle className="text-base capitalize">{type} Report</CardTitle>
+                          <CardDescription className="text-xs">
+                            Authenticated CSV export with formula protection.
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              void downloadReportCsv(type).then((res) => {
+                                if (!res.ok) showToast(res.message, "err");
+                              });
+                            }}
+                            className="w-full"
+                          >
+                            <Download /> Download .csv
+                          </Button>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                )}
+
+                {adminTab === "settings" && (
+                  <div className="space-y-5">
+                    <BackendStatus />
+
+                    <Card>
+                      <CardHeader>
+                        <CardTitle className="flex items-center gap-2 text-base">
+                          <ShieldCheck className="h-4 w-4 text-zinc-700" />
+                          Database &amp; Auth Status
+                        </CardTitle>
+                        <CardDescription className="leading-relaxed">
+                          Connected to <span className="font-medium text-foreground">MongoDB</span>{" "}
+                          with rotating JWT tokens and server-side RBAC (<code>admin</code>,{" "}
+                          <code>employee</code>, and <code>manager</code> ready). Only email-based
+                          sign-in methods are enabled.
+                        </CardDescription>
+                      </CardHeader>
+                    </Card>
+                  </div>
+                )}
+              </main>
+            </div>
           </div>
         ) : null}
       </div>

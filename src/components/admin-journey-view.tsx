@@ -12,6 +12,16 @@ import {
   ShoppingCart,
 } from "lucide-react";
 import { StatusBadge } from "@/components/status-badge";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { DemoLocationPoint, DemoState } from "@/lib/demo-api";
 
 type TimelineItem = {
@@ -83,12 +93,12 @@ function sourceBadgeLabel(source: DemoLocationPoint["source"]): string {
 function RouteSvg({ points }: { points: DemoLocationPoint[] }) {
   if (points.length === 0) {
     return (
-      <div className="flex h-52 flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 text-center text-xs text-slate-500">
-        <MapPin className="mb-2 h-6 w-6 text-slate-400" />
-        <p>No GPS points recorded for this employee yet.</p>
+      <div className="flex h-52 flex-col items-center justify-center rounded-lg border border-dashed bg-muted/30 px-4 text-center text-xs text-muted-foreground">
+        <MapPin className="mb-2 h-5 w-5 text-muted-foreground" />
+        <p className="font-medium text-foreground">No GPS points recorded for this employee yet</p>
         <p className="mt-1">
-          Switch to <strong>Employee → Home</strong> and tap <strong>Capture GPS</strong> or start
-          tracking to build a live trail.
+          Switch to <span className="font-medium text-foreground">Employee → Home</span> and tap{" "}
+          <span className="font-medium text-foreground">Capture GPS</span> to build a live trail.
         </p>
       </div>
     );
@@ -124,44 +134,41 @@ function RouteSvg({ points }: { points: DemoLocationPoint[] }) {
     .join(" ");
 
   return (
-    <div className="overflow-hidden rounded-lg border border-slate-200 bg-gradient-to-br from-slate-50 via-blue-50/40 to-slate-50">
+    <div className="overflow-hidden rounded-lg border bg-zinc-50/70">
       <svg
         viewBox={`0 0 ${width} ${height}`}
         className="h-56 w-full"
         role="img"
         aria-label="Employee GPS route polyline"
       >
-        {/* Subtle grid */}
         <defs>
           <pattern id="brivet-grid" width="40" height="40" patternUnits="userSpaceOnUse">
-            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#e2e8f0" strokeWidth="1" />
+            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#e4e4e7" strokeWidth="1" />
           </pattern>
         </defs>
         <rect width={width} height={height} fill="url(#brivet-grid)" />
 
-        {/* Route line */}
         {projected.length > 1 && (
           <path
             d={pathD}
             fill="none"
-            stroke="#2563eb"
-            strokeWidth="3.5"
+            stroke="#18181b"
+            strokeWidth="3"
             strokeLinecap="round"
             strokeLinejoin="round"
             strokeDasharray="6 4"
           />
         )}
 
-        {/* Waypoints */}
         {projected.map(({ point, x, y }, idx) => {
           const isStart = idx === 0;
           const isEnd = idx === projected.length - 1;
-          const fill = isEnd ? "#0d9488" : isStart ? "#0f1f38" : "#2563eb";
+          const fill = isEnd ? "#059669" : isStart ? "#18181b" : "#52525b";
           const radius = isStart || isEnd ? 11 : 7;
 
           return (
             <g key={point.id}>
-              {isEnd && <circle cx={x} cy={y} r={18} fill="#0d9488" fillOpacity={0.18} />}
+              {isEnd && <circle cx={x} cy={y} r={18} fill="#059669" fillOpacity={0.16} />}
               <circle cx={x} cy={y} r={radius} fill={fill} stroke="#ffffff" strokeWidth="2.5" />
               <text
                 x={x}
@@ -180,7 +187,7 @@ function RouteSvg({ points }: { points: DemoLocationPoint[] }) {
                   textAnchor="middle"
                   fontSize="10"
                   fontWeight="600"
-                  fill="#0f1f38"
+                  fill="#18181b"
                 >
                   {isEnd && projected.length > 1 ? "Latest" : "Start"}
                 </text>
@@ -189,19 +196,19 @@ function RouteSvg({ points }: { points: DemoLocationPoint[] }) {
           );
         })}
       </svg>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-600">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-background px-3.5 py-2 text-[11px] text-muted-foreground">
         <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#0f1f38]" /> Start
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-zinc-900" /> Start
           </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#2563eb]" /> Waypoint
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-zinc-500" /> Waypoint
           </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-full bg-teal-600" /> Latest
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-emerald-600" /> Latest
           </span>
         </div>
-        <span>
+        <span className="tabular-nums">
           {points.length} point{points.length === 1 ? "" : "s"} plotted
         </span>
       </div>
@@ -219,7 +226,7 @@ export function AdminJourneyView({ demoState, onRefresh }: AdminJourneyViewProps
     () => demoState.users.filter((u) => u.role === "employee"),
     [demoState.users],
   );
-  const [selectedUserId, setSelectedUserId] = useState<string>(employees[0]?.id ?? "usr-aarav");
+  const [selectedUserId, setSelectedUserId] = useState<string>(employees[0]?.id ?? "");
   const [showGpsPings, setShowGpsPings] = useState(true);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -365,212 +372,225 @@ export function AdminJourneyView({ demoState, onRefresh }: AdminJourneyViewProps
     switch (kind) {
       case "duty-start":
       case "duty-end":
-        return <Clock3 className="h-4 w-4 text-[#0f1f38]" />;
+        return <Clock3 className="h-3.5 w-3.5 text-zinc-700" />;
       case "gps":
-        return <Navigation className="h-4 w-4 text-[#2563eb]" />;
+        return <Navigation className="h-3.5 w-3.5 text-blue-600" />;
       case "visit":
-        return <ClipboardList className="h-4 w-4 text-teal-700" />;
+        return <ClipboardList className="h-3.5 w-3.5 text-emerald-600" />;
       case "order":
-        return <ShoppingCart className="h-4 w-4 text-amber-700" />;
+        return <ShoppingCart className="h-3.5 w-3.5 text-amber-600" />;
       case "order-review":
-        return <CheckCircle2 className="h-4 w-4 text-teal-700" />;
+        return <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />;
     }
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-[#0f1f38]">End-to-End Employee Journey</h1>
-          <p className="text-sm text-slate-600">
-            Combined trail of duty start, GPS pings, visits, and orders in one timeline.
-          </p>
-        </div>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {employees.length > 0 && (
+          <Select value={selectedUserId} onValueChange={setSelectedUserId}>
+            <SelectTrigger aria-label="Select employee journey" className="w-[210px]">
+              <SelectValue placeholder="Select employee" />
+            </SelectTrigger>
+            <SelectContent>
+              {employees.map((e) => (
+                <SelectItem key={e.id} value={e.id}>
+                  {e.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Select employee journey"
-            value={selectedUserId}
-            onChange={(e) => setSelectedUserId(e.target.value)}
-            className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-[#0f1f38]"
-          >
-            {employees.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.name}
-              </option>
-            ))}
-          </select>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setAutoRefresh((prev) => !prev)}
+          className={
+            autoRefresh
+              ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800"
+              : ""
+          }
+        >
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${autoRefresh ? "bg-emerald-500" : "bg-zinc-400"}`}
+          />
+          {autoRefresh ? "Live 10s" : "Paused"}
+        </Button>
 
-          <button
-            type="button"
-            onClick={() => setAutoRefresh((prev) => !prev)}
-            className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition ${
-              autoRefresh
-                ? "border-teal-200 bg-teal-50 text-teal-800"
-                : "border-slate-300 bg-white text-slate-600"
-            }`}
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${autoRefresh ? "bg-teal-500" : "bg-slate-400"}`}
-            />
-            {autoRefresh ? "Live 10s" : "Paused"}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleManualRefresh()}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-[#0f1f38] hover:bg-slate-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
-        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void handleManualRefresh()}
+        >
+          <RefreshCw className={refreshing ? "animate-spin" : ""} />
+          Refresh
+        </Button>
       </div>
 
       {/* KPI Strip */}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs text-slate-500">Status</p>
-          <div className="mt-1.5">
-            <StatusBadge status={isOnDuty ? "On Duty" : "Draft"} />
-          </div>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs text-slate-500">Distance Covered</p>
-          <p className="mt-1 text-xl font-bold text-[#0f1f38]">{totalDistanceKm.toFixed(2)} km</p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs text-slate-500">GPS Points</p>
-          <p className="mt-1 text-xl font-bold text-[#2563eb]">{userLocations.length}</p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs text-slate-500">Visits Logged</p>
-          <p className="mt-1 text-xl font-bold text-[#0f1f38]">{userVisits.length}</p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs text-slate-500">Orders Value</p>
-          <p className="mt-1 text-xl font-bold text-[#0f1f38]">
-            {formatInr(userOrders.reduce((s, o) => s + o.totalAmount, 0))}
-          </p>
-        </div>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">Status</p>
+            <div className="mt-2">
+              <StatusBadge status={isOnDuty ? "On Duty" : "Draft"} />
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">Distance Covered</p>
+            <p className="mt-1 text-xl font-semibold tracking-tight tabular-nums">
+              {totalDistanceKm.toFixed(2)} km
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">GPS Points</p>
+            <p className="mt-1 text-xl font-semibold tracking-tight tabular-nums">
+              {userLocations.length}
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">Visits Logged</p>
+            <p className="mt-1 text-xl font-semibold tracking-tight tabular-nums">
+              {userVisits.length}
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">Orders Value</p>
+            <p className="mt-1 text-xl font-semibold tracking-tight tabular-nums">
+              {formatInr(userOrders.reduce((s, o) => s + o.totalAmount, 0))}
+            </p>
+          </CardContent>
+        </Card>
       </div>
 
       {/* Route Map Card */}
-      <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-[#0f1f38]">
+      <Card>
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-4">
+          <div className="space-y-1">
+            <CardTitle className="text-base">
               {selectedUser?.name ?? "Employee"} Route Trail
-            </h2>
-            <p className="text-xs text-slate-500">
+            </CardTitle>
+            <CardDescription className="text-xs">
               {hasLivePoint
                 ? "Includes live GPS coordinates synced from device."
-                : "Showing sample seed route until a device sends live GPS."}
-            </p>
+                : "Waiting for live GPS coordinates from this employee's device."}
+            </CardDescription>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
             {startPoint && (
-              <a
-                href={mapUrl(startPoint.lat, startPoint.lng)}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-[#0f1f38] hover:border-[#2563eb]"
-              >
-                Start pin <ExternalLink className="h-3 w-3" />
-              </a>
+              <Button asChild variant="outline" size="sm">
+                <a href={mapUrl(startPoint.lat, startPoint.lng)} target="_blank" rel="noreferrer">
+                  Start pin <ExternalLink />
+                </a>
+              </Button>
             )}
             {latestPoint && (
-              <a
-                href={mapUrl(latestPoint.lat, latestPoint.lng)}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 font-medium text-teal-800 hover:bg-teal-100"
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800"
               >
-                Latest pin <ExternalLink className="h-3 w-3" />
-              </a>
+                <a href={mapUrl(latestPoint.lat, latestPoint.lng)} target="_blank" rel="noreferrer">
+                  Latest pin <ExternalLink />
+                </a>
+              </Button>
             )}
           </div>
-        </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <RouteSvg points={userLocations} />
 
-        <RouteSvg points={userLocations} />
-
-        {latestPoint && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-            <span>
-              Latest position:{" "}
-              <strong className="font-mono text-[#0f1f38]">
-                {latestPoint.lat.toFixed(6)}, {latestPoint.lng.toFixed(6)}
-              </strong>{" "}
-              ({sourceBadgeLabel(latestPoint.source)} · {latestPoint.mode})
-            </span>
-            <span>{formatClock(latestPoint.capturedAt)}</span>
-          </div>
-        )}
-      </div>
+          {latestPoint && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3.5 py-2 text-xs text-muted-foreground">
+              <span>
+                Latest position:{" "}
+                <strong className="font-mono text-foreground tabular-nums">
+                  {latestPoint.lat.toFixed(6)}, {latestPoint.lng.toFixed(6)}
+                </strong>{" "}
+                ({sourceBadgeLabel(latestPoint.source)} · {latestPoint.mode})
+              </span>
+              <span className="tabular-nums">{formatClock(latestPoint.capturedAt)}</span>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Chronological Timeline */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-[#0f1f38]">
-            Chronological Timeline ({timeline.length})
-          </h2>
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600">
+      <Card>
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-4">
+          <CardTitle className="text-base">Chronological Timeline ({timeline.length})</CardTitle>
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground">
             <input
               type="checkbox"
               checked={showGpsPings}
               onChange={(e) => setShowGpsPings(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-[#2563eb]"
+              className="h-3.5 w-3.5 rounded border-input accent-zinc-900"
             />
             Show GPS pings
           </label>
-        </div>
-
-        {timeline.length === 0 ? (
-          <p className="mt-4 rounded-lg bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
-            No journey events recorded yet for this employee.
-          </p>
-        ) : (
-          <ol className="mt-4 space-y-3">
-            {timeline.map((item) => (
-              <li
-                key={item.id}
-                className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 px-3.5 py-3"
-              >
-                <div className="flex items-start gap-3">
-                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white ring-1 ring-slate-200">
-                    {iconForKind(item.kind)}
-                  </div>
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-[#0f1f38]">{item.title}</span>
-                      {item.sourceLabel && (
-                        <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 ring-1 ring-blue-200">
-                          {item.sourceLabel}
-                        </span>
+        </CardHeader>
+        <CardContent>
+          {timeline.length === 0 ? (
+            <p className="rounded-lg border border-dashed bg-muted/30 px-4 py-8 text-center text-xs text-muted-foreground">
+              No journey events recorded yet for this employee.
+            </p>
+          ) : (
+            <ol className="space-y-2.5">
+              {timeline.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex flex-wrap items-start justify-between gap-3 rounded-lg border bg-muted/20 px-4 py-3"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border bg-background">
+                      {iconForKind(item.kind)}
+                    </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-medium text-foreground">{item.title}</span>
+                        {item.sourceLabel && (
+                          <Badge variant="info" className="text-[10px]">
+                            {item.sourceLabel}
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-muted-foreground">{item.detail}</p>
+                      {item.lat !== undefined && item.lng !== undefined && (
+                        <a
+                          href={mapUrl(item.lat, item.lng)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-foreground underline-offset-4 hover:underline"
+                        >
+                          Open on map <ExternalLink className="h-3 w-3" />
+                        </a>
                       )}
                     </div>
-                    <p className="mt-0.5 text-xs text-slate-600">{item.detail}</p>
-                    {item.lat !== undefined && item.lng !== undefined && (
-                      <a
-                        href={mapUrl(item.lat, item.lng)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#2563eb] hover:underline"
-                      >
-                        Open on map <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
                   </div>
-                </div>
-                <div className="flex flex-col items-end gap-1">
-                  <StatusBadge status={item.badge} />
-                  <span className="text-[11px] text-slate-500">{formatDateTime(item.at)}</span>
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
+                  <div className="flex flex-col items-end gap-1">
+                    <StatusBadge status={item.badge} />
+                    <span className="text-[11px] text-muted-foreground tabular-nums">
+                      {formatDateTime(item.at)}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
