@@ -9,8 +9,8 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Brivet — Field-Force Management",
-  description: "Brivet Starter frontend connected to the Brivet REST API.",
+  title: "Brivet — Starter Demo (Field-Force Management)",
+  description: "Interactive Brivet Starter demo connected to the Brivet REST API.",
 };
 
 export default function RootLayout({
