@@ -303,6 +303,50 @@ export function patchOrderStatus(orderId: string, status: "Approved" | "Rejected
   });
 }
 
+export interface TimelineSegment {
+  id: string;
+  kind: "stop" | "move";
+  startAt: string;
+  endAt: string;
+  durationMinutes: number;
+  pointCount: number;
+  distanceKm: number;
+  avgSpeedKmh: number;
+  startLat: number;
+  startLng: number;
+  endLat: number;
+  endLng: number;
+  centerLat: number;
+  centerLng: number;
+  pointIds: string[];
+}
+
+export interface LocationTimelineResponse {
+  userId: string;
+  date: string;
+  points: DemoLocationPoint[];
+  segments: TimelineSegment[];
+  summary: {
+    totalPoints: number;
+    totalDistanceKm: number;
+    movingMinutes: number;
+    stoppedMinutes: number;
+    stopCount: number;
+    moveCount: number;
+  };
+  samplingTargetPerHour: number;
+}
+
+export function fetchLocationTimeline(userId: string, date: string) {
+  const tzOffsetMinutes = -new Date().getTimezoneOffset();
+  const query = new URLSearchParams({
+    userId,
+    date,
+    tzOffsetMinutes: String(tzOffsetMinutes),
+  });
+  return apiRequest<LocationTimelineResponse>(`/api/v1/app/locations/timeline?${query.toString()}`);
+}
+
 export function postTeamMember(payload: {
   name: string;
   email: string;

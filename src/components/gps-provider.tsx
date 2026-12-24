@@ -22,6 +22,7 @@ import {
 } from "@/lib/location";
 
 const GPS_STORAGE_KEY = "brivet_last_gps_snapshot_v1";
+const SAVE_INTERVAL_MS = 10_000; // 6 points per minute = 360 points per hour
 
 export type GpsSyncState = "idle" | "syncing" | "synced" | "queued" | "error";
 
@@ -69,6 +70,8 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
   const onPointCapturedRef = useRef(onPointCaptured);
   const watchIdRef = useRef<string | null>(null);
   const bgWatcherIdRef = useRef<string | null>(null);
+  const latestSnapshotRef = useRef<GpsSnapshot | null>(null);
+  const lastSavedAtRef = useRef<number>(0);
 
   useEffect(() => {
     onPointCapturedRef.current = onPointCaptured;
@@ -82,6 +85,7 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
         const parsed = JSON.parse(saved) as GpsSnapshot;
         if (typeof parsed.lat === "number" && typeof parsed.lng === "number") {
           setSnapshot(parsed);
+          latestSnapshotRef.current = parsed;
         }
       }
     } catch {
@@ -89,13 +93,25 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
     }
   }, []);
 
-  const persistAndSync = useCallback(async (next: GpsSnapshot) => {
+  const persistAndSync = useCallback(async (next: GpsSnapshot, force = false) => {
     setSnapshot(next);
+    latestSnapshotRef.current = next;
     try {
       window.localStorage.setItem(GPS_STORAGE_KEY, JSON.stringify(next));
     } catch {
       // Ignore storage quota issues.
     }
+
+    const now = Date.now();
+    // Throttle continuous watcher bursts to 6 points/min (once every 10 seconds).
+    if (
+      !force &&
+      lastSavedAtRef.current > 0 &&
+      now - lastSavedAtRef.current < SAVE_INTERVAL_MS - 500
+    ) {
+      return;
+    }
+    lastSavedAtRef.current = now;
 
     const handler = onPointCapturedRef.current;
     if (!handler) return;
@@ -111,6 +127,27 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
     }
   }, []);
 
+  // Heartbeat: guarantees 6 saves/minute (360/hour) while tracking is active, even when stationary.
+  useEffect(() => {
+    if (!watchId && !bgWatcherId) return;
+    const interval = setInterval(() => {
+      const last = latestSnapshotRef.current;
+      if (!last) return;
+      const elapsed = Date.now() - lastSavedAtRef.current;
+      if (elapsed >= SAVE_INTERVAL_MS - 500) {
+        void persistAndSync(
+          {
+            ...last,
+            capturedAt: new Date().toISOString(),
+            mode: bgWatcherId ? "background-service" : "foreground-watch",
+          },
+          true,
+        );
+      }
+    }, SAVE_INTERVAL_MS);
+    return () => clearInterval(interval);
+  }, [watchId, bgWatcherId, persistAndSync]);
+
   const captureOnce = useCallback(async () => {
     if (busy) return;
     setBusy(true);
@@ -122,7 +159,7 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
       setError(res.message);
       return;
     }
-    await persistAndSync(res.snapshot);
+    await persistAndSync(res.snapshot, true);
   }, [busy, persistAndSync]);
 
   const toggleForegroundWatch = useCallback(async () => {

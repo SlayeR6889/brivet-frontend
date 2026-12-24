@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import type { DemoLocationPoint } from "@/lib/demo-api";
+import type { DemoLocationPoint, TimelineSegment } from "@/lib/demo-api";
 
 function sourceLabel(source: DemoLocationPoint["source"]): string {
   if (source === "capacitor-android") return "Android APK";
@@ -31,7 +31,7 @@ function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function createPinIcon(kind: "start" | "waypoint" | "latest", label: string): L.DivIcon {
+function createPinIcon(kind: "start" | "stop" | "latest", label: string): L.DivIcon {
   if (kind === "latest") {
     return L.divIcon({
       className: "brivet-map-icon",
@@ -59,31 +59,38 @@ function createPinIcon(kind: "start" | "waypoint" | "latest", label: string): L.
 
   return L.divIcon({
     className: "brivet-map-icon",
-    html: `<div class="brivet-waypoint-pin">${escapeHtml(label)}</div>`,
-    iconSize: [20, 20],
-    iconAnchor: [10, 10],
-    popupAnchor: [0, -10],
+    html: `<div class="brivet-waypoint-pin" style="background:#d97706;width:24px;height:24px;font-size:9px">${escapeHtml(label)}</div>`,
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
+    popupAnchor: [0, -12],
   });
 }
 
 interface LiveRouteMapProps {
   points: DemoLocationPoint[];
+  segments?: TimelineSegment[];
+  selectedSegmentId?: string | null;
   employeeName?: string;
 }
 
-export default function LiveRouteMap({ points, employeeName = "Employee" }: LiveRouteMapProps) {
+export default function LiveRouteMap({
+  points,
+  segments = [],
+  selectedSegmentId = null,
+  employeeName = "Employee",
+}: LiveRouteMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
-  const lastFittedCountRef = useRef<number>(0);
+  const lastFitKeyRef = useRef<string>("");
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
-    const first = points[points.length - 1];
+    const latest = points[points.length - 1];
     const map = L.map(containerRef.current, {
-      center: first ? [first.lat, first.lng] : [20.5937, 78.9629],
-      zoom: first ? 16 : 5,
+      center: latest ? [latest.lat, latest.lng] : [20.5937, 78.9629],
+      zoom: latest ? 16 : 5,
       zoomControl: true,
       scrollWheelZoom: true,
     });
@@ -101,9 +108,9 @@ export default function LiveRouteMap({ points, employeeName = "Employee" }: Live
       map.remove();
       mapRef.current = null;
       layerGroupRef.current = null;
-      lastFittedCountRef.current = 0;
+      lastFitKeyRef.current = "";
     };
-    // Initialize map once; point updates are handled by the effect below.
+    // Initialize map once; updates are applied in the effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -113,67 +120,130 @@ export default function LiveRouteMap({ points, employeeName = "Employee" }: Live
     if (!map || !group) return;
 
     group.clearLayers();
-
     if (points.length === 0) return;
+
+    const selectedSegment = selectedSegmentId
+      ? (segments.find((s) => s.id === selectedSegmentId) ?? null)
+      : null;
+    const selectedIdSet = new Set(selectedSegment?.pointIds ?? []);
 
     const latLngs: L.LatLngExpression[] = points.map((p) => [p.lat, p.lng]);
 
+    // Base full-day polyline (slightly faded if a specific segment is selected)
     if (latLngs.length > 1) {
       L.polyline(latLngs, {
         color: "#0f172a",
-        weight: 4,
-        opacity: 0.85,
+        weight: selectedSegment ? 3 : 4,
+        opacity: selectedSegment ? 0.25 : 0.85,
         lineJoin: "round",
         lineCap: "round",
       }).addTo(group);
     }
 
-    points.forEach((point, idx) => {
-      const isStart = idx === 0;
-      const isLatest = idx === points.length - 1;
-      const kind = isLatest ? "latest" : isStart ? "start" : "waypoint";
-      const label = isLatest && points.length > 1 ? String(idx + 1) : String(idx + 1);
+    // Highlight selected move leg on top in bright blue
+    if (selectedSegment && selectedSegment.kind === "move") {
+      const segPts = points
+        .filter((p) => selectedIdSet.has(p.id))
+        .map((p) => [p.lat, p.lng] as L.LatLngExpression);
+      if (segPts.length > 1) {
+        L.polyline(segPts, {
+          color: "#2563eb",
+          weight: 5,
+          opacity: 0.95,
+          lineJoin: "round",
+          lineCap: "round",
+        }).addTo(group);
+      }
+    }
 
-      const accuracyText =
-        point.accuracyMeters !== null ? ` · ±${Math.round(point.accuracyMeters)} m` : "";
-      const roleTitle =
-        isLatest && points.length > 1
-          ? `${employeeName} (Live Latest)`
-          : isStart
-            ? `${employeeName} (Start)`
-            : `Waypoint #${idx + 1}`;
-
-      L.marker([point.lat, point.lng], {
-        icon: createPinIcon(kind, label),
-        zIndexOffset: isLatest ? 1000 : isStart ? 500 : 100,
+    // Render stop markers (Google Maps Timeline style)
+    let stopNum = 0;
+    for (const seg of segments) {
+      if (seg.kind !== "stop") continue;
+      stopNum += 1;
+      const isSelected = seg.id === selectedSegmentId;
+      L.marker([seg.centerLat, seg.centerLng], {
+        icon: createPinIcon("stop", `${seg.durationMinutes}m`),
+        zIndexOffset: isSelected ? 1200 : 700,
       })
         .bindPopup(
-          `<div style="font-size:12px;line-height:1.45;min-width:170px">
-            <div style="font-weight:600;color:#09090b">${escapeHtml(roleTitle)}</div>
-            <div style="color:#52525b;margin-top:2px">${escapeHtml(sourceLabel(point.source))} · ${escapeHtml(point.mode)}</div>
-            <div style="font-family:monospace;font-size:11px;margin-top:4px;color:#18181b">${point.lat.toFixed(6)}, ${point.lng.toFixed(6)}</div>
-            <div style="color:#71717a;font-size:11px;margin-top:2px">${escapeHtml(formatClock(point.capturedAt))}${escapeHtml(accuracyText)}</div>
+          `<div style="font-size:12px;line-height:1.45;min-width:180px">
+            <div style="font-weight:600;color:#b45309">Stop #${stopNum} · ${seg.durationMinutes} min</div>
+            <div style="color:#52525b;margin-top:2px">${escapeHtml(formatClock(seg.startAt))} – ${escapeHtml(formatClock(seg.endAt))}</div>
+            <div style="font-family:monospace;font-size:11px;margin-top:4px;color:#18181b">${seg.centerLat.toFixed(6)}, ${seg.centerLng.toFixed(6)}</div>
+            <div style="color:#71717a;font-size:11px;margin-top:2px">${seg.pointCount} GPS pings recorded</div>
           </div>`,
         )
         .addTo(group);
-    });
+    }
 
-    if (lastFittedCountRef.current !== points.length) {
-      lastFittedCountRef.current = points.length;
-      if (latLngs.length === 1) {
+    // Start pin
+    const start = points[0]!;
+    L.marker([start.lat, start.lng], {
+      icon: createPinIcon("start", "S"),
+      zIndexOffset: 600,
+    })
+      .bindPopup(
+        `<div style="font-size:12px;line-height:1.45;min-width:170px">
+          <div style="font-weight:600;color:#09090b">${escapeHtml(employeeName)} (Day Start)</div>
+          <div style="color:#52525b;margin-top:2px">${escapeHtml(sourceLabel(start.source))} · ${escapeHtml(start.mode)}</div>
+          <div style="font-family:monospace;font-size:11px;margin-top:4px;color:#18181b">${start.lat.toFixed(6)}, ${start.lng.toFixed(6)}</div>
+          <div style="color:#71717a;font-size:11px;margin-top:2px">${escapeHtml(formatClock(start.capturedAt))}</div>
+        </div>`,
+      )
+      .addTo(group);
+
+    // Latest live pulsing pin
+    const latest = points[points.length - 1]!;
+    const accuracyText =
+      latest.accuracyMeters !== null ? ` · ±${Math.round(latest.accuracyMeters)} m` : "";
+    L.marker([latest.lat, latest.lng], {
+      icon: createPinIcon("latest", "●"),
+      zIndexOffset: 1000,
+    })
+      .bindPopup(
+        `<div style="font-size:12px;line-height:1.45;min-width:170px">
+          <div style="font-weight:600;color:#059669">${escapeHtml(employeeName)} (Live Latest)</div>
+          <div style="color:#52525b;margin-top:2px">${escapeHtml(sourceLabel(latest.source))} · ${escapeHtml(latest.mode)}</div>
+          <div style="font-family:monospace;font-size:11px;margin-top:4px;color:#18181b">${latest.lat.toFixed(6)}, ${latest.lng.toFixed(6)}</div>
+          <div style="color:#71717a;font-size:11px;margin-top:2px">${escapeHtml(formatClock(latest.capturedAt))}${escapeHtml(accuracyText)}</div>
+        </div>`,
+      )
+      .addTo(group);
+
+    // Fit bounds cleanly when date, employee, point count, or selected segment changes
+    const fitKey = selectedSegment
+      ? `seg:${selectedSegment.id}`
+      : `all:${points.length}:${start.id}:${latest.id}`;
+
+    if (lastFitKeyRef.current !== fitKey) {
+      lastFitKeyRef.current = fitKey;
+      if (selectedSegment) {
+        if (selectedSegment.kind === "stop") {
+          map.setView([selectedSegment.centerLat, selectedSegment.centerLng], 17, {
+            animate: true,
+          });
+        } else {
+          const segPts = points
+            .filter((p) => selectedIdSet.has(p.id))
+            .map((p) => [p.lat, p.lng] as L.LatLngExpression);
+          if (segPts.length > 1) {
+            map.fitBounds(L.latLngBounds(segPts), { padding: [48, 48], maxZoom: 17 });
+          }
+        }
+      } else if (latLngs.length === 1) {
         map.setView(latLngs[0]!, 16, { animate: true });
       } else {
-        const bounds = L.latLngBounds(latLngs);
-        map.fitBounds(bounds, { padding: [44, 44], maxZoom: 17 });
+        map.fitBounds(L.latLngBounds(latLngs), { padding: [40, 40], maxZoom: 17 });
       }
     }
-  }, [points, employeeName]);
+  }, [points, segments, selectedSegmentId, employeeName]);
 
   return (
     <div
       ref={containerRef}
-      className="h-[380px] w-full overflow-hidden rounded-lg border bg-zinc-100"
-      aria-label="Live employee GPS street map"
+      className="h-[420px] w-full overflow-hidden rounded-lg border bg-zinc-100"
+      aria-label="Live employee Google Maps-style timeline street map"
     />
   );
 }
