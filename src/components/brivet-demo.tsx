@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { BackendStatus } from "@/components/backend-status";
+import { GpsTrackerCard } from "@/components/gps-tracker-card";
 import { StatusBadge } from "@/components/status-badge";
 import {
   fetchDemoBootstrap,
@@ -596,7 +597,7 @@ export function BrivetDemo() {
           </p>
         </div>
       ) : error && !demoState ? (
-        <div className="mx-auto max-w-xl px-4 py-12">
+        <div className="mx-auto max-w-xl space-y-4 px-4 py-8">
           <div className="rounded-xl border border-red-200 bg-white p-6 shadow-xs">
             <StatusBadge status="Offline" />
             <h2 className="mt-3 text-lg font-semibold text-[#0f1f38]">
@@ -615,6 +616,7 @@ export function BrivetDemo() {
               <RefreshCw className="h-4 w-4" /> Retry Connection
             </button>
           </div>
+          <GpsTrackerCard />
         </div>
       ) : demoState && viewMode === "employee" ? (
         /* ================= EMPLOYEE VIEW ================= */
@@ -673,13 +675,17 @@ export function BrivetDemo() {
                 </button>
               </div>
 
+              {/* GPS Tracker (Capacitor + PWA preview) */}
+              <GpsTrackerCard />
+
               {/* Starter Notice */}
               <div className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
                 <MapPinOff className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
                 <p>
                   <strong className="text-[#0f1f38]">Starter (Package 1) scope:</strong> attendance
-                  and visits use manual timestamps only. GPS check-ins, visit photos, and background
-                  tracking belong to Business / Advanced tiers.
+                  and visits on the backend use manual timestamps. One-shot GPS above is a device
+                  preview; background tracking with screen locked requires the Android Foreground
+                  Service plugin in a built APK.
                 </p>
               </div>
 

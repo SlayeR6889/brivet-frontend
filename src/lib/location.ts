@@ -1,0 +1,155 @@
+import { Capacitor } from "@capacitor/core";
+import { Geolocation, type Position } from "@capacitor/geolocation";
+
+export type LocationSource = "capacitor-android" | "browser-pwa";
+
+export interface GpsSnapshot {
+  lat: number;
+  lng: number;
+  accuracyMeters: number | null;
+  capturedAt: string;
+  source: LocationSource;
+  mode: "one-shot" | "foreground-watch";
+}
+
+export type GpsResult =
+  | { ok: true; snapshot: GpsSnapshot }
+  | { ok: false; code: "denied" | "unavailable" | "timeout" | "unsupported"; message: string };
+
+function getSource(): LocationSource {
+  return Capacitor.isNativePlatform() ? "capacitor-android" : "browser-pwa";
+}
+
+function toSnapshot(pos: Position, mode: GpsSnapshot["mode"]): GpsSnapshot {
+  return {
+    lat: pos.coords.latitude,
+    lng: pos.coords.longitude,
+    accuracyMeters:
+      typeof pos.coords.accuracy === "number" ? Math.round(pos.coords.accuracy) : null,
+    capturedAt: new Date(pos.timestamp || Date.now()).toISOString(),
+    source: getSource(),
+    mode,
+  };
+}
+
+function mapError(error: unknown): GpsResult {
+  const rawMessage = error instanceof Error ? error.message : String(error ?? "");
+  const lower = rawMessage.toLowerCase();
+
+  if (lower.includes("denied") || lower.includes("permission")) {
+    return {
+      ok: false,
+      code: "denied",
+      message:
+        "Location permission was denied. Enable location access in Android/browser settings to capture GPS.",
+    };
+  }
+  if (lower.includes("timeout")) {
+    return {
+      ok: false,
+      code: "timeout",
+      message: "GPS timed out. Move near a window or outdoors and try again.",
+    };
+  }
+  if (lower.includes("not supported") || lower.includes("unavailable")) {
+    return {
+      ok: false,
+      code: "unavailable",
+      message: "Location services are unavailable or turned off on this device.",
+    };
+  }
+  return {
+    ok: false,
+    code: "unavailable",
+    message: rawMessage || "Could not read GPS location on this device.",
+  };
+}
+
+export function isNativeCapacitor(): boolean {
+  return Capacitor.isNativePlatform();
+}
+
+export async function captureOneShotGps(): Promise<GpsResult> {
+  try {
+    if (Capacitor.isNativePlatform()) {
+      const perms = await Geolocation.checkPermissions();
+      if (perms.location !== "granted") {
+        const requested = await Geolocation.requestPermissions({ permissions: ["location"] });
+        if (requested.location !== "granted") {
+          return {
+            ok: false,
+            code: "denied",
+            message: "Android location permission was denied. GPS was not recorded.",
+          };
+        }
+      }
+      const pos = await Geolocation.getCurrentPosition({
+        enableHighAccuracy: true,
+        timeout: 12_000,
+        maximumAge: 0,
+      });
+      return { ok: true, snapshot: toSnapshot(pos, "one-shot") };
+    }
+
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      return {
+        ok: false,
+        code: "unsupported",
+        message: "This browser does not support Geolocation.",
+      };
+    }
+
+    const pos = await Geolocation.getCurrentPosition({
+      enableHighAccuracy: true,
+      timeout: 12_000,
+      maximumAge: 0,
+    });
+    return { ok: true, snapshot: toSnapshot(pos, "one-shot") };
+  } catch (error) {
+    return mapError(error);
+  }
+}
+
+export async function startForegroundGpsWatch(
+  onUpdate: (result: GpsResult) => void,
+): Promise<{ ok: true; watchId: string } | { ok: false; message: string }> {
+  try {
+    if (Capacitor.isNativePlatform()) {
+      const perms = await Geolocation.checkPermissions();
+      if (perms.location !== "granted") {
+        const requested = await Geolocation.requestPermissions({ permissions: ["location"] });
+        if (requested.location !== "granted") {
+          return { ok: false, message: "Android location permission was denied." };
+        }
+      }
+    } else if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      return { ok: false, message: "This browser does not support Geolocation." };
+    }
+
+    const watchId = await Geolocation.watchPosition(
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 5_000 },
+      (position, err) => {
+        if (err) {
+          onUpdate(mapError(err));
+          return;
+        }
+        if (position) {
+          onUpdate({ ok: true, snapshot: toSnapshot(position, "foreground-watch") });
+        }
+      },
+    );
+
+    return { ok: true, watchId };
+  } catch (error) {
+    const mapped = mapError(error);
+    return { ok: false, message: mapped.ok ? "Failed to start watch." : mapped.message };
+  }
+}
+
+export async function stopForegroundGpsWatch(watchId: string): Promise<void> {
+  try {
+    await Geolocation.clearWatch({ id: watchId });
+  } catch {
+    // Ignore errors when clearing an already-stopped watch.
+  }
+}
