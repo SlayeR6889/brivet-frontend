@@ -119,6 +119,11 @@ function formatInr(amount: number): string {
   }).format(amount);
 }
 
+function todayLocalDate(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
 function getInitials(name: string): string {
   return name
     .split(/\s+/)
@@ -285,9 +290,11 @@ export function BrivetDemo() {
 
   const employeeOpenShift = useMemo(() => {
     if (!demoState || !activeEmployee) return null;
+    const today = todayLocalDate();
     return (
-      demoState.attendance.find((a) => a.userId === activeEmployee.id && a.checkOutAt === null) ??
-      null
+      demoState.attendance.find(
+        (a) => a.userId === activeEmployee.id && a.checkOutAt === null && a.date === today,
+      ) ?? null
     );
   }, [demoState, activeEmployee]);
 
@@ -824,7 +831,7 @@ export function BrivetDemo() {
                             : "Tap Start Duty to record your shift start."}
                         </p>
                       </div>
-                      <StatusBadge status={employeeOpenShift ? "On Duty" : "Draft"} />
+                      <StatusBadge status={employeeOpenShift ? "On Duty" : "Off Duty"} />
                     </CardHeader>
                     <CardContent>
                       <Button
@@ -908,7 +915,7 @@ export function BrivetDemo() {
                           Manual Start / End Duty timestamps.
                         </CardDescription>
                       </div>
-                      <StatusBadge status={employeeOpenShift ? "On Duty" : "Draft"} />
+                      <StatusBadge status={employeeOpenShift ? "On Duty" : "Off Duty"} />
                     </CardHeader>
                     <CardContent>
                       <Button
@@ -943,7 +950,15 @@ export function BrivetDemo() {
                               </p>
                             </div>
                             <div className="flex items-center gap-1.5">
-                              <StatusBadge status={row.checkOutAt ? "Completed" : "On Duty"} />
+                              <StatusBadge
+                                status={
+                                  row.checkOutAt
+                                    ? "Completed"
+                                    : row.date === todayLocalDate()
+                                      ? "On Duty"
+                                      : "Pending"
+                                }
+                              />
                               <StatusBadge status={row.syncStatus} />
                             </div>
                           </div>

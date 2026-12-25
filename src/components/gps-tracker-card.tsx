@@ -57,7 +57,7 @@ export function GpsTrackerCard() {
             · Stays active across tab switches.
           </CardDescription>
         </div>
-        <StatusBadge status={isTrackingActive ? "On Duty" : snapshot ? "Synced" : "Draft"} />
+        <StatusBadge status={isTrackingActive ? "Live GPS" : snapshot ? "Synced" : "Off Duty"} />
       </CardHeader>
 
       <CardContent className="space-y-3">

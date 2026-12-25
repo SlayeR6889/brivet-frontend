@@ -157,7 +157,7 @@ export function AdminJourneyView({ demoState, onRefresh }: AdminJourneyViewProps
     () => demoState.attendance.filter((a) => a.userId === selectedUserId),
     [demoState.attendance, selectedUserId],
   );
-  const isOnDuty = userAttendance.some((a) => a.checkOutAt === null);
+  const isOnDuty = userAttendance.some((a) => a.checkOutAt === null && a.date === todayLocalIso());
 
   const points = timelineData?.points ?? [];
   const segments = timelineData?.segments ?? [];
@@ -281,7 +281,7 @@ export function AdminJourneyView({ demoState, onRefresh }: AdminJourneyViewProps
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground">Status</p>
             <div className="mt-2">
-              <StatusBadge status={isOnDuty ? "On Duty" : "Draft"} />
+              <StatusBadge status={isOnDuty ? "On Duty" : "Off Duty"} />
             </div>
           </CardContent>
         </Card>

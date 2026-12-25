@@ -6,6 +6,8 @@ type BadgeVariant =
   | "Pending Sync"
   | "Approved"
   | "On Duty"
+  | "Off Duty"
+  | "Live GPS"
   | "Active"
   | "Completed"
   | "Rejected"
@@ -23,6 +25,8 @@ const BADGE_MAP: Record<
   "Pending Sync": "warning",
   Approved: "success",
   "On Duty": "success",
+  "Off Duty": "secondary",
+  "Live GPS": "info",
   Active: "success",
   Completed: "success",
   Rejected: "destructive",
@@ -41,6 +45,8 @@ function BadgeIcon({ status }: { status: BadgeVariant }) {
     case "Active":
     case "Completed":
       return <CheckCircle2 className={cls} aria-hidden="true" />;
+    case "Live GPS":
+      return <Cloud className={cls} aria-hidden="true" />;
     case "Pending":
     case "Pending Sync":
       return <Clock3 className={cls} aria-hidden="true" />;
