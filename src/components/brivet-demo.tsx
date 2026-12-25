@@ -403,6 +403,48 @@ export function BrivetDemo() {
     showToast(`Synced ${res.data.syncedCount} queued record(s) to MongoDB.`, "ok");
   };
 
+  const queueRef = useRef(queue);
+  const syncingRef = useRef(syncing);
+
+  useEffect(() => {
+    queueRef.current = queue;
+  }, [queue]);
+
+  useEffect(() => {
+    syncingRef.current = syncing;
+  }, [syncing]);
+
+  // Auto-flush queued offline GPS points and records when connectivity returns.
+  useEffect(() => {
+    if (!session) return;
+    const flushQueue = async () => {
+      if (simulateOfflineRef.current || syncingRef.current || queueRef.current.length === 0) return;
+      if (typeof navigator !== "undefined" && !navigator.onLine) return;
+      const batch = [...queueRef.current];
+      syncingRef.current = true;
+      setSyncing(true);
+      const res = await postSyncBatch(batch);
+      syncingRef.current = false;
+      setSyncing(false);
+      if (res.ok) {
+        const flushedIds = new Set(batch.map((item) => item.id));
+        setQueue((prev) => prev.filter((item) => !flushedIds.has(item.id)));
+      }
+    };
+
+    const handleOnline = () => {
+      void flushQueue();
+    };
+    window.addEventListener("online", handleOnline);
+    const timer = setInterval(() => {
+      void flushQueue();
+    }, 20_000);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      clearInterval(timer);
+    };
+  }, [session]);
+
   const handleDutyToggle = async () => {
     if (!activeEmployee) return;
     const now = new Date().toISOString();

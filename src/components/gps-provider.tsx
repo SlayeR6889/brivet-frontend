@@ -247,15 +247,28 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
     bgWatcherIdRef.current = res.watcherId;
     setBgWatcherId(res.watcherId);
     setBgTrackingFlag(true);
+
+    // Capture an immediate first fix so the live map updates right away instead of waiting.
+    void captureOneShotGps().then((first) => {
+      if (first.ok && bgWatcherIdRef.current) {
+        void persistAndSync({ ...first.snapshot, mode: "background-service" }, true);
+      }
+    });
   }, [startingBg, persistAndSync]);
 
   // Auto-resume native background tracking if Android reloaded the WebView while tracking was on.
+  // Retries briefly because BackgroundGeolocation.addWatcher() rejects with "Service not running."
+  // if called before Android finishes binding the foreground service on app start.
   useEffect(() => {
     if (!isNativeCapacitor()) return;
     if (bgWatcherIdRef.current || !getBgTrackingFlag()) return;
 
     let cancelled = false;
-    void (async () => {
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    const maxAttempts = 6;
+
+    const attemptResume = async (attempt: number) => {
+      if (cancelled || bgWatcherIdRef.current) return;
       const res = await startBackgroundGpsTracking((update) => {
         if (!update.ok) {
           setError(update.message);
@@ -271,11 +284,27 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
       if (res.ok) {
         bgWatcherIdRef.current = res.watcherId;
         setBgWatcherId(res.watcherId);
+        void captureOneShotGps().then((first) => {
+          if (first.ok && bgWatcherIdRef.current) {
+            void persistAndSync({ ...first.snapshot, mode: "background-service" }, true);
+          }
+        });
+        return;
       }
-    })();
+      if (attempt < maxAttempts && res.message.toLowerCase().includes("service not running")) {
+        retryTimer = setTimeout(() => {
+          void attemptResume(attempt + 1);
+        }, 1000);
+        return;
+      }
+      setError(res.message);
+    };
+
+    void attemptResume(1);
 
     return () => {
       cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
     };
   }, [persistAndSync]);
 

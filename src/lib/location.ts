@@ -189,6 +189,22 @@ export async function startBackgroundGpsTracking(
   }
 
   try {
+    // Check and request location permissions BEFORE calling addWatcher().
+    // @capacitor-community/background-geolocation's Android plugin falls through
+    // without returning when permission is missing, swallowing SecurityException
+    // and leaving a "live" watcher that emits zero GPS points.
+    const perms = await Geolocation.checkPermissions();
+    if (perms.location !== "granted") {
+      const requested = await Geolocation.requestPermissions({ permissions: ["location"] });
+      if (requested.location !== "granted") {
+        return {
+          ok: false,
+          message:
+            "Location permission is required. Set Brivet Location to 'Allow all the time' in Android Settings.",
+        };
+      }
+    }
+
     const watcherId = await BackgroundGeolocation.addWatcher(
       {
         backgroundTitle: "Brivet Duty Tracking Active",

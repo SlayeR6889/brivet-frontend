@@ -141,10 +141,9 @@ export function AdminJourneyView({ demoState, onRefresh }: AdminJourneyViewProps
     if (!autoRefresh) return;
     const timer = setInterval(() => {
       void loadTimeline();
-      void onRefresh();
     }, 5_000);
     return () => clearInterval(timer);
-  }, [autoRefresh, loadTimeline, onRefresh]);
+  }, [autoRefresh, loadTimeline]);
 
   const handleManualRefresh = async () => {
     setRefreshing(true);
