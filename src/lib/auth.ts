@@ -140,25 +140,54 @@ export async function exchangeClerkToken(token: string) {
   return res;
 }
 
-export async function refreshStoredSession(): Promise<AuthSession | null> {
-  const current = getStoredSession();
-  if (!current?.refreshToken) return null;
+export interface RefreshResult {
+  session: AuthSession | null;
+  definitiveAuthError: boolean;
+}
 
-  const res = await authFetch<AuthSession>("/api/v1/auth/refresh", {
-    method: "POST",
-    body: JSON.stringify({ refreshToken: current.refreshToken }),
+let inFlightRefresh: Promise<RefreshResult> | null = null;
+
+export async function refreshStoredSession(): Promise<RefreshResult> {
+  if (inFlightRefresh) return inFlightRefresh;
+
+  inFlightRefresh = (async () => {
+    const current = getStoredSession();
+    if (!current?.refreshToken) {
+      return { session: null, definitiveAuthError: true };
+    }
+
+    const res = await authFetch<AuthSession>("/api/v1/auth/refresh", {
+      method: "POST",
+      body: JSON.stringify({ refreshToken: current.refreshToken }),
+    });
+
+    if (!res.ok) {
+      // Only log out when the server explicitly rejects the refresh token (401/403).
+      // Keep the session intact on temporary offline blips, timeouts, or 5xx errors.
+      const definitiveAuthError = res.status === 401 || res.status === 403;
+      if (definitiveAuthError) {
+        saveStoredSession(null);
+      }
+      return { session: null, definitiveAuthError };
+    }
+
+    saveStoredSession(res.data);
+    return { session: res.data, definitiveAuthError: false };
+  })().finally(() => {
+    inFlightRefresh = null;
   });
-  if (!res.ok) {
-    saveStoredSession(null);
-    return null;
-  }
-  saveStoredSession(res.data);
-  return res.data;
+
+  return inFlightRefresh;
 }
 
 export async function logoutSession(): Promise<void> {
   const current = getStoredSession();
   saveStoredSession(null);
+  try {
+    window.localStorage.removeItem("brivet_bg_tracking_active_v1");
+  } catch {
+    // Ignore storage issues.
+  }
   if (current?.refreshToken) {
     await authFetch("/api/v1/auth/logout", {
       method: "POST",

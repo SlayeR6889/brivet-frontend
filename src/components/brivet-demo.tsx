@@ -685,7 +685,7 @@ export function BrivetDemo() {
   );
 
   const headerActions = (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
       {!isAdmin && (
         <ActiveGpsHeaderPill
           onOpen={() => {
@@ -697,19 +697,22 @@ export function BrivetDemo() {
         type="button"
         variant={simulateOffline ? "secondary" : "outline"}
         size="sm"
+        aria-label={simulateOffline ? "Offline mode active" : "Online"}
         onClick={() => setSimulateOffline((prev) => !prev)}
         className={cn(
-          "h-8 text-xs",
+          "h-8 px-2 text-xs sm:px-3",
           simulateOffline && "border-amber-200 bg-amber-100 text-amber-900 hover:bg-amber-200",
         )}
       >
         {simulateOffline ? (
           <>
-            <WifiOff className="h-3.5 w-3.5" /> Offline
+            <WifiOff className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Offline</span>
           </>
         ) : (
           <>
-            <Wifi className="h-3.5 w-3.5 text-emerald-600" /> Online
+            <Wifi className="h-3.5 w-3.5 text-emerald-600" />
+            <span className="hidden sm:inline">Online</span>
           </>
         )}
       </Button>
@@ -718,8 +721,9 @@ export function BrivetDemo() {
         type="button"
         variant="ghost"
         size="sm"
+        aria-label="Sign Out"
         onClick={() => void handleLogout()}
-        className="h-8 text-xs text-muted-foreground hover:text-foreground"
+        className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground sm:px-3"
       >
         <LogOut className="h-3.5 w-3.5" />
         <span className="hidden sm:inline">Sign Out</span>
@@ -764,14 +768,17 @@ export function BrivetDemo() {
         ) : demoState && viewMode === "employee" ? (
           /* ================= EMPLOYEE MOBILE / PWA VIEW ================= */
           <div className="min-h-screen bg-zinc-50/50">
-            <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-              <div className="mx-auto flex h-14 max-w-2xl items-center justify-between gap-2 px-4 pt-[env(safe-area-inset-top)]">
-                <div className="flex items-center gap-2.5">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-900 text-white">
+            <header className="sticky top-0 z-30 border-b bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur supports-[backdrop-filter]:bg-background/80">
+              <div className="mx-auto flex min-h-14 max-w-2xl items-center justify-between gap-2 px-3.5 py-2 sm:px-4">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-zinc-900 text-white">
                     <Command className="h-3.5 w-3.5" />
                   </span>
-                  <span className="text-sm font-semibold tracking-tight">Brivet</span>
-                  <Badge variant="secondary" className="text-[11px] capitalize">
+                  <span className="truncate text-sm font-semibold tracking-tight">Brivet</span>
+                  <Badge
+                    variant="secondary"
+                    className="hidden text-[11px] capitalize sm:inline-flex"
+                  >
                     {session.user.role}
                   </Badge>
                 </div>
@@ -780,18 +787,24 @@ export function BrivetDemo() {
               {offlineBanner}
             </header>
 
-            <main className="mx-auto max-w-2xl space-y-4 px-4 pt-5 pb-[max(6rem,calc(4.75rem+env(safe-area-inset-bottom)))]">
-              <div className="flex items-center justify-between gap-3 px-0.5">
-                <div className="flex items-center gap-2.5">
-                  <Avatar className="h-8 w-8">
+            <main className="mx-auto max-w-2xl space-y-4 px-3.5 pt-4 pb-[max(6.25rem,calc(5rem+env(safe-area-inset-bottom)))] sm:px-4 sm:pt-5">
+              <div className="flex items-center justify-between gap-3 rounded-lg border bg-background px-3.5 py-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Avatar className="h-9 w-9 shrink-0">
                     <AvatarFallback>{getInitials(activeEmployee?.name ?? "U")}</AvatarFallback>
                   </Avatar>
-                  <div>
-                    <p className="text-sm font-medium leading-none">{activeEmployee?.name}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{activeEmployee?.email}</p>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold leading-tight">
+                      {activeEmployee?.name}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                      {activeEmployee?.email}
+                    </p>
                   </div>
                 </div>
-                <StatusBadge status="Active" />
+                <div className="shrink-0">
+                  <StatusBadge status="Active" />
+                </div>
               </div>
 
               {employeeTab === "home" && (
@@ -1377,21 +1390,21 @@ export function BrivetDemo() {
 
             {/* Main Content Column */}
             <div className="flex min-w-0 flex-1 flex-col">
-              <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-                <div className="flex h-14 items-center justify-between gap-3 px-4 pt-[env(safe-area-inset-top)] sm:px-6">
-                  <div className="flex items-center gap-2.5">
+              <header className="sticky top-0 z-30 border-b bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur supports-[backdrop-filter]:bg-background/80">
+                <div className="flex min-h-14 items-center justify-between gap-2 px-3.5 py-2 sm:px-6">
+                  <div className="flex min-w-0 items-center gap-2">
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon"
                       onClick={() => setDrawerOpen(true)}
                       aria-label="Open admin menu"
-                      className="lg:hidden"
+                      className="shrink-0 lg:hidden"
                     >
                       <Menu />
                     </Button>
                     <Separator orientation="vertical" className="hidden h-4 lg:block" />
-                    <span className="text-sm font-medium text-foreground">
+                    <span className="truncate text-sm font-medium text-foreground">
                       {ADMIN_TITLES[adminTab].title}
                     </span>
                   </div>

@@ -22,7 +22,28 @@ import {
 } from "@/lib/location";
 
 const GPS_STORAGE_KEY = "brivet_last_gps_snapshot_v1";
+const BG_TRACKING_FLAG_KEY = "brivet_bg_tracking_active_v1";
 const SAVE_INTERVAL_MS = 10_000; // 6 points per minute = 360 points per hour
+
+function setBgTrackingFlag(active: boolean) {
+  try {
+    if (active) {
+      window.localStorage.setItem(BG_TRACKING_FLAG_KEY, "true");
+    } else {
+      window.localStorage.removeItem(BG_TRACKING_FLAG_KEY);
+    }
+  } catch {
+    // Ignore storage issues.
+  }
+}
+
+function getBgTrackingFlag(): boolean {
+  try {
+    return window.localStorage.getItem(BG_TRACKING_FLAG_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 
 export type GpsSyncState = "idle" | "syncing" | "synced" | "queued" | "error";
 
@@ -202,6 +223,7 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
       const currentId = bgWatcherIdRef.current;
       bgWatcherIdRef.current = null;
       setBgWatcherId(null);
+      setBgTrackingFlag(false);
       await stopBackgroundGpsTracking(currentId);
       return;
     }
@@ -224,7 +246,59 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
 
     bgWatcherIdRef.current = res.watcherId;
     setBgWatcherId(res.watcherId);
+    setBgTrackingFlag(true);
   }, [startingBg, persistAndSync]);
+
+  // Auto-resume native background tracking if Android reloaded the WebView while tracking was on.
+  useEffect(() => {
+    if (!isNativeCapacitor()) return;
+    if (bgWatcherIdRef.current || !getBgTrackingFlag()) return;
+
+    let cancelled = false;
+    void (async () => {
+      const res = await startBackgroundGpsTracking((update) => {
+        if (!update.ok) {
+          setError(update.message);
+          return;
+        }
+        setError(null);
+        void persistAndSync(update.snapshot);
+      });
+      if (cancelled) {
+        if (res.ok) void stopBackgroundGpsTracking(res.watcherId);
+        return;
+      }
+      if (res.ok) {
+        bgWatcherIdRef.current = res.watcherId;
+        setBgWatcherId(res.watcherId);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [persistAndSync]);
+
+  // Sync an immediate point whenever the app returns from background while tracking is active.
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState !== "visible") return;
+      if (!bgWatcherIdRef.current && !watchIdRef.current) return;
+      void captureOneShotGps().then((res) => {
+        if (res.ok) {
+          void persistAndSync(
+            {
+              ...res.snapshot,
+              mode: bgWatcherIdRef.current ? "background-service" : "foreground-watch",
+            },
+            true,
+          );
+        }
+      });
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => document.removeEventListener("visibilitychange", handleVisibility);
+  }, [persistAndSync]);
 
   const openLocationSettings = useCallback(async () => {
     await openDeviceLocationSettings();

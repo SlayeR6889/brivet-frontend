@@ -213,12 +213,22 @@ async function apiRequest<T>(
     });
 
     if (response.status === 401 && retryOn401 && session?.refreshToken) {
-      const refreshed = await refreshStoredSession();
-      if (refreshed) {
+      const refreshResult = await refreshStoredSession();
+      if (refreshResult.session) {
         return apiRequest<T>(path, options, false);
       }
-      saveStoredSession(null);
-      return { ok: false, unauthorized: true, message: "Session expired. Please sign in again." };
+      if (refreshResult.definitiveAuthError) {
+        saveStoredSession(null);
+        return {
+          ok: false,
+          unauthorized: true,
+          message: "Session expired. Please sign in again.",
+        };
+      }
+      return {
+        ok: false,
+        message: "Temporary connection issue while refreshing session. You are still signed in.",
+      };
     }
 
     const body = (await response.json()) as {

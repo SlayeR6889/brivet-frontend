@@ -242,7 +242,7 @@ export default function LiveRouteMap({
   return (
     <div
       ref={containerRef}
-      className="h-[420px] w-full overflow-hidden rounded-lg border bg-zinc-100"
+      className="h-[300px] w-full overflow-hidden rounded-lg border bg-zinc-100 sm:h-[420px]"
       aria-label="Live employee Google Maps-style timeline street map"
     />
   );
