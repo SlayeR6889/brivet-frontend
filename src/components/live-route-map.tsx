@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { DemoLocationPoint, TimelineSegment } from "@/lib/demo-api";
+import { filterRoutePoints } from "@/lib/route-filter";
 
 function sourceLabel(source: DemoLocationPoint["source"]): string {
   if (source === "capacitor-android") return "Android APK";
@@ -127,7 +128,8 @@ export default function LiveRouteMap({
       : null;
     const selectedIdSet = new Set(selectedSegment?.pointIds ?? []);
 
-    const latLngs: L.LatLngExpression[] = points.map((p) => [p.lat, p.lng]);
+    const routePoints = filterRoutePoints(points);
+    const latLngs: L.LatLngExpression[] = routePoints.map((p) => [p.lat, p.lng]);
 
     // Base full-day polyline (slightly faded if a specific segment is selected)
     if (latLngs.length > 1) {
@@ -142,7 +144,7 @@ export default function LiveRouteMap({
 
     // Highlight selected move leg on top in bright blue
     if (selectedSegment && selectedSegment.kind === "move") {
-      const segPts = points
+      const segPts = routePoints
         .filter((p) => selectedIdSet.has(p.id))
         .map((p) => [p.lat, p.lng] as L.LatLngExpression);
       if (segPts.length > 1) {
@@ -178,7 +180,7 @@ export default function LiveRouteMap({
     }
 
     // Start pin
-    const start = points[0]!;
+    const start = routePoints[0] ?? points[0]!;
     L.marker([start.lat, start.lng], {
       icon: createPinIcon("start", "S"),
       zIndexOffset: 600,
@@ -194,7 +196,7 @@ export default function LiveRouteMap({
       .addTo(group);
 
     // Latest live pulsing pin
-    const latest = points[points.length - 1]!;
+    const latest = routePoints[routePoints.length - 1] ?? points[points.length - 1]!;
     const accuracyText =
       latest.accuracyMeters !== null ? ` · ±${Math.round(latest.accuracyMeters)} m` : "";
     L.marker([latest.lat, latest.lng], {
@@ -233,8 +235,10 @@ export default function LiveRouteMap({
         }
       } else if (latLngs.length === 1) {
         map.setView(latLngs[0]!, 16, { animate: true });
-      } else {
+      } else if (latLngs.length > 1) {
         map.fitBounds(L.latLngBounds(latLngs), { padding: [40, 40], maxZoom: 17 });
+      } else {
+        map.setView([latest.lat, latest.lng], 16, { animate: true });
       }
     }
   }, [points, segments, selectedSegmentId, employeeName]);

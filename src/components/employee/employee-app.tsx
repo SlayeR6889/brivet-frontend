@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   AlertTriangle,
   BatteryCharging,
@@ -65,7 +66,17 @@ import {
   type DemoUser,
   type QueuedOperation,
 } from "@/lib/demo-api";
+import { filterRoutePoints, haversineKm } from "@/lib/route-filter";
 import { cn } from "@/lib/utils";
+
+const LiveRouteMap = dynamic(() => import("@/components/live-route-map"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-[240px] items-center justify-center rounded-[12px] border border-[#DFE7EF] bg-[#F7F9FC] text-xs text-[#53697D]">
+      Loading route map...
+    </div>
+  ),
+});
 
 type EmployeeScreen =
   | "home"
@@ -93,18 +104,6 @@ interface EmployeeAppProps {
   onQueueOffline: (ops: QueuedOperation[]) => void;
   onRefresh: (message: string) => Promise<void>;
   headerTrailingSlot?: React.ReactNode;
-}
-
-function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
-  const R = 6371;
-  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
-  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
-  const lat1 = (a.lat * Math.PI) / 180;
-  const lat2 = (b.lat * Math.PI) / 180;
-  const h =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
 function formatTimer(seconds: number): string {
@@ -270,7 +269,7 @@ export function EmployeeApp({
   }, [nowMs, openShift]);
 
   const estimatedDistanceKm = useMemo(() => {
-    const pts = todayPoints.length > 0 ? todayPoints : myPoints;
+    const pts = filterRoutePoints(todayPoints.length > 0 ? todayPoints : myPoints);
     let total = 0;
     for (let i = 1; i < pts.length; i++) {
       const prev = pts[i - 1];
@@ -892,142 +891,209 @@ export function EmployeeApp({
         )}
 
         {/* 06 · LOCATION HISTORY */}
-        {screen === "history" && (
-          <div className="space-y-4">
-            <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
-              <CardContent className="space-y-3 p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-[10px] font-semibold tracking-wider text-[#53697D] uppercase">
-                      DUTY ROUTE
-                    </p>
-                    <p className="mt-0.5 font-[family-name:var(--font-manrope)] text-2xl font-bold text-[#142E43] tabular-nums">
-                      {estimatedDistanceKm.toFixed(2)} km
-                    </p>
-                  </div>
-                  <span className="inline-flex items-center rounded-full border border-[#BEE5D6] bg-[#E9F7F1] px-2.5 py-1 text-[11px] font-semibold text-[#1E7E5A] tabular-nums">
-                    {(todayPoints.length > 0 ? todayPoints : myPoints).length} recorded points
-                  </span>
-                </div>
-                <RouteMiniPreview points={todayPoints.length > 0 ? todayPoints : myPoints} />
-              </CardContent>
-            </Card>
-
-            <section className="space-y-2.5">
-              <h2 className="font-[family-name:var(--font-manrope)] text-sm font-bold text-[#142E43]">
-                Recorded updates
-              </h2>
-              <div className="space-y-2">
-                {[...(todayPoints.length > 0 ? todayPoints : myPoints)]
-                  .reverse()
-                  .slice(0, 30)
-                  .map((pt) => (
-                    <button
-                      key={pt.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedPoint(pt);
-                        setScreen("gps_point");
-                      }}
-                      className="flex min-h-[60px] w-full cursor-pointer items-center justify-between gap-3 rounded-[14px] border border-[#DFE7EF] bg-white px-3.5 py-3 text-left transition-colors hover:border-[#F28C28]"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#FEF3E7] text-[#F28C28]">
-                          <MapPin className="h-4 w-4" aria-hidden="true" />
+        {screen === "history" &&
+          (() => {
+            const historyPoints = todayPoints.length > 0 ? todayPoints : myPoints;
+            const filteredHistoryPoints = filterRoutePoints(historyPoints);
+            const filteredOutCount = Math.max(
+              0,
+              historyPoints.length - filteredHistoryPoints.length,
+            );
+            return (
+              <div className="space-y-4">
+                <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
+                  <CardContent className="space-y-3 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[10px] font-semibold tracking-wider text-[#53697D] uppercase">
+                          DUTY ROUTE
+                        </p>
+                        <p className="mt-0.5 font-[family-name:var(--font-manrope)] text-2xl font-bold text-[#142E43] tabular-nums">
+                          {estimatedDistanceKm.toFixed(1)} km estimated
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center rounded-full border border-[#BEE5D6] bg-[#E9F7F1] px-2.5 py-1 text-[11px] font-semibold text-[#1E7E5A] tabular-nums">
+                          {historyPoints.length} recorded points
                         </span>
-                        <div className="min-w-0">
-                          <p className="truncate font-mono text-xs font-bold text-[#142E43] tabular-nums">
-                            {pt.lat.toFixed(5)}, {pt.lng.toFixed(5)}
-                          </p>
-                          <p className="text-[11px] text-[#53697D] tabular-nums">
-                            {formatClock(pt.capturedAt)} ·{" "}
-                            {pt.accuracyMeters ? `±${pt.accuracyMeters}m` : "Accuracy n/a"}
-                          </p>
+                        {filteredOutCount > 0 && (
+                          <span className="inline-flex items-center rounded-full border border-[#DFE7EF] bg-[#EEF3F8] px-2 py-1 text-[10px] font-semibold text-[#53697D] tabular-nums">
+                            {filteredOutCount} outlier{filteredOutCount === 1 ? "" : "s"} filtered
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {historyPoints.length === 0 ? (
+                      <RouteMiniPreview points={historyPoints} />
+                    ) : (
+                      <div className="overflow-hidden rounded-[12px] border border-[#DFE7EF]">
+                        <div className="[&>div]:h-[240px] [&>div]:rounded-none [&>div]:border-0">
+                          <LiveRouteMap points={historyPoints} employeeName={activeEmployee.name} />
                         </div>
                       </div>
-                      <ChevronRight
-                        className="h-4 w-4 shrink-0 text-[#53697D]"
-                        aria-hidden="true"
-                      />
-                    </button>
-                  ))}
-                {myPoints.length === 0 && (
-                  <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
-                    <CardContent className="py-10 text-center text-xs text-[#53697D]">
-                      No recorded GPS updates yet. Start duty or tap Start GPS on Home.
-                    </CardContent>
-                  </Card>
-                )}
+                    )}
+                    <p className="text-[11px] text-[#53697D]">
+                      Route connects filtered recorded points, not the exact road travelled.
+                    </p>
+                  </CardContent>
+                </Card>
+
+                <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
+                  <CardContent className="space-y-3 p-4">
+                    <div className="flex items-center justify-between">
+                      <h2 className="font-[family-name:var(--font-manrope)] text-sm font-bold text-[#142E43]">
+                        Recorded updates
+                      </h2>
+                      <span className="text-[11px] text-[#53697D] tabular-nums">
+                        Latest {Math.min(30, historyPoints.length)}
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {[...historyPoints]
+                        .reverse()
+                        .slice(0, 30)
+                        .map((pt) => (
+                          <button
+                            key={pt.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedPoint(pt);
+                              setScreen("gps_point");
+                            }}
+                            className="flex min-h-[58px] w-full cursor-pointer items-center justify-between gap-3 rounded-[12px] border border-[#DFE7EF] bg-[#F7F9FC]/60 px-3 py-2.5 text-left transition-colors hover:border-[#F28C28] hover:bg-white"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#F28C28]" />
+                              <div className="min-w-0">
+                                <p className="truncate font-mono text-xs font-bold text-[#142E43] tabular-nums">
+                                  {pt.lat.toFixed(5)}, {pt.lng.toFixed(5)}
+                                </p>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#53697D] tabular-nums">
+                                  <span>{formatClock(pt.capturedAt)} IST</span>
+                                  {pt.accuracyMeters !== null && (
+                                    <span className="rounded-full bg-[#EEF3F8] px-1.5 py-0.5 text-[10px] font-semibold text-[#53697D]">
+                                      ±{Math.round(pt.accuracyMeters)}m
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            <ChevronRight
+                              className="h-4 w-4 shrink-0 text-[#53697D]"
+                              aria-hidden="true"
+                            />
+                          </button>
+                        ))}
+                      {historyPoints.length === 0 && (
+                        <p className="rounded-[12px] border border-dashed border-[#D5E0EA] bg-[#F7F9FC] py-8 text-center text-xs text-[#53697D]">
+                          No recorded GPS updates yet. Start duty on Home to begin tracking.
+                        </p>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <StatusCallout
+                  tone={gps.isTrackingActive || gps.nativeStatus?.running ? "green" : "slate"}
+                  icon={<CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
+                  title={
+                    gps.isTrackingActive || gps.nativeStatus?.running
+                      ? "Background GPS tracking active"
+                      : "Background GPS tracking standby"
+                  }
+                  description={
+                    gps.isTrackingActive || gps.nativeStatus?.running
+                      ? `Device is capturing periodic GPS fixes while on duty. ${
+                          gps.nativeStatus?.queuedCount
+                            ? `${gps.nativeStatus.queuedCount} queued for upload.`
+                            : "Queue is synced."
+                        }`
+                      : "Recorded points remain in your history. Start duty on Home to capture new updates."
+                  }
+                />
               </div>
-            </section>
-          </div>
-        )}
+            );
+          })()}
 
         {/* 14 · RECORDED GPS POINT */}
-        {screen === "gps_point" && selectedPoint && (
-          <div className="space-y-4">
-            <NavyHeroCard
-              eyebrow="RECORDED POINT"
-              icon={<MapPin className="h-5 w-5" aria-hidden="true" />}
-              iconTone="orange"
-              pill={<HeroPill label="Verified fix" tone="green" />}
-              title={formatClock(selectedPoint.capturedAt)}
-              subtitle={`${selectedPoint.lat.toFixed(6)}, ${selectedPoint.lng.toFixed(6)}`}
-            />
+        {screen === "gps_point" &&
+          selectedPoint &&
+          (() => {
+            const historyPoints = todayPoints.length > 0 ? todayPoints : myPoints;
+            const pointIndex = historyPoints.findIndex((p) => p.id === selectedPoint.id);
+            return (
+              <div className="space-y-4">
+                <NavyHeroCard
+                  eyebrow="RECORDED POINT"
+                  icon={<MapPin className="h-5 w-5" aria-hidden="true" />}
+                  iconTone="orange"
+                  pill={<HeroPill label="Recorded fix" tone="green" />}
+                  title={formatClock(selectedPoint.capturedAt)}
+                  subtitle={`${selectedPoint.lat.toFixed(6)}, ${selectedPoint.lng.toFixed(6)}`}
+                />
 
-            <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
-              <CardContent className="divide-y divide-[#DFE7EF] p-4 text-xs">
-                <div className="flex justify-between py-2.5 first:pt-0">
-                  <span className="text-[#53697D]">Employee</span>
-                  <span className="font-semibold text-[#142E43]">{selectedPoint.userName}</span>
-                </div>
-                <div className="flex justify-between py-2.5">
-                  <span className="text-[#53697D]">Capture method</span>
-                  <span className="font-semibold text-[#142E43]">{selectedPoint.mode}</span>
-                </div>
-                <div className="flex justify-between py-2.5">
-                  <span className="text-[#53697D]">Accuracy</span>
-                  <span className="font-semibold text-[#142E43] tabular-nums">
-                    {selectedPoint.accuracyMeters !== null
-                      ? `±${selectedPoint.accuracyMeters} m`
-                      : "Not reported"}
-                  </span>
-                </div>
-                <div className="flex justify-between py-2.5">
-                  <span className="text-[#53697D]">Source</span>
-                  <span className="font-semibold text-[#142E43]">{selectedPoint.source}</span>
-                </div>
-                <div className="flex justify-between py-2.5 last:pb-0">
-                  <span className="text-[#53697D]">Map link</span>
-                  <a
-                    href={`https://www.openstreetmap.org/?mlat=${selectedPoint.lat}&mlon=${selectedPoint.lng}#map=16/${selectedPoint.lat}/${selectedPoint.lng}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 font-semibold text-[#F28C28] hover:underline"
-                  >
-                    Open in Maps <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                  </a>
-                </div>
-              </CardContent>
-            </Card>
+                <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
+                  <CardContent className="divide-y divide-[#DFE7EF] p-4 text-xs">
+                    <div className="flex justify-between py-2.5 first:pt-0">
+                      <span className="text-[#53697D]">Employee</span>
+                      <span className="font-semibold text-[#142E43]">{selectedPoint.userName}</span>
+                    </div>
+                    <div className="flex justify-between py-2.5">
+                      <span className="text-[#53697D]">Capture method</span>
+                      <span className="font-semibold text-[#142E43]">{selectedPoint.mode}</span>
+                    </div>
+                    <div className="flex justify-between py-2.5">
+                      <span className="text-[#53697D]">Accuracy</span>
+                      <span className="font-semibold text-[#142E43] tabular-nums">
+                        {selectedPoint.accuracyMeters !== null
+                          ? `±${Math.round(selectedPoint.accuracyMeters)} m`
+                          : "Not reported"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-2.5">
+                      <span className="text-[#53697D]">Point in this route</span>
+                      <span className="font-semibold text-[#142E43] tabular-nums">
+                        {pointIndex >= 0
+                          ? `Point #${pointIndex + 1} of ${historyPoints.length}`
+                          : `1 of ${Math.max(1, historyPoints.length)}`}
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-2.5">
+                      <span className="text-[#53697D]">Source</span>
+                      <span className="font-semibold text-[#142E43]">{selectedPoint.source}</span>
+                    </div>
+                    <div className="flex justify-between py-2.5 last:pb-0">
+                      <span className="text-[#53697D]">Map link</span>
+                      <a
+                        href={`https://www.openstreetmap.org/?mlat=${selectedPoint.lat}&mlon=${selectedPoint.lng}#map=16/${selectedPoint.lat}/${selectedPoint.lng}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-[#F28C28] hover:underline"
+                      >
+                        Open in Maps <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                    </div>
+                  </CardContent>
+                </Card>
 
-            <StatusCallout
-              tone="green"
-              icon={<CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
-              title="This is a recorded point"
-              description="Captured directly from device location hardware and stored in your shift history."
-            />
+                <StatusCallout
+                  tone="green"
+                  icon={<CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
+                  title="This is a recorded point"
+                  description="Captured from device location hardware and stored in your shift history."
+                />
 
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setScreen("history")}
-              className="h-[46px] w-full rounded-[12px] border-[#D5E0EA] font-semibold text-[#142E43]"
-            >
-              Back to location history
-            </Button>
-          </div>
-        )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setScreen("history")}
+                  className="h-[46px] w-full rounded-[12px] border-[#D5E0EA] font-semibold text-[#142E43]"
+                >
+                  Back to location history
+                </Button>
+              </div>
+            );
+          })()}
 
         {/* 07 / 08 / 15 / 16 · CLINIC VISIT -> ORDER -> REVIEW -> PHOTO PROOF */}
         {screen === "visit_flow" && (

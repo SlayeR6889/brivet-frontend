@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import {
+  AlertTriangle,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock3,
@@ -13,7 +15,9 @@ import {
   Route,
   StopCircle,
 } from "lucide-react";
+import { getInitials } from "@/components/admin/format";
 import { StatusBadge } from "@/components/status-badge";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,17 +30,26 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
   fetchLocationTimeline,
   type DemoLocationPoint,
   type DemoState,
   type LocationTimelineResponse,
   type TimelineSegment,
 } from "@/lib/demo-api";
+import { filterRoutePoints, haversineKm } from "@/lib/route-filter";
 
 const LiveRouteMap = dynamic(() => import("@/components/live-route-map"), {
   ssr: false,
   loading: () => (
-    <div className="flex h-[420px] items-center justify-center rounded-lg border bg-muted/30 text-xs text-muted-foreground">
+    <div className="flex h-[380px] items-center justify-center rounded-[12px] border border-[#DFE7EF] bg-[#F7F9FC] text-xs text-[#53697D]">
       Loading live street map...
     </div>
   ),
@@ -58,9 +71,10 @@ function shiftDate(isoDate: string, days: number): string {
 
 function formatClock(iso: string): string {
   try {
-    return new Date(iso).toLocaleTimeString([], {
+    return new Date(iso).toLocaleTimeString("en-IN", {
       hour: "2-digit",
       minute: "2-digit",
+      timeZone: "Asia/Kolkata",
     });
   } catch {
     return iso;
@@ -69,10 +83,11 @@ function formatClock(iso: string): string {
 
 function formatClockSeconds(iso: string): string {
   try {
-    return new Date(iso).toLocaleTimeString([], {
+    return new Date(iso).toLocaleTimeString("en-IN", {
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit",
+      timeZone: "Asia/Kolkata",
     });
   } catch {
     return iso;
@@ -94,6 +109,13 @@ function mapUrl(lat: number, lng: number): string {
 function sourceBadgeLabel(source: DemoLocationPoint["source"]): string {
   if (source === "capacitor-android") return "Android APK";
   return "Browser PWA";
+}
+
+function minutesSince(iso: string | null): number | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return null;
+  return Math.max(0, Math.round((Date.now() - ms) / 60000));
 }
 
 interface AdminJourneyViewProps {
@@ -120,6 +142,7 @@ export function AdminJourneyView({
   const [timelineData, setTimelineData] = useState<LocationTimelineResponse | null>(null);
   const [selectedSegmentId, setSelectedSegmentId] = useState<string | null>(null);
   const [showRawPings, setShowRawPings] = useState(false);
+  const [showRouteTimeline, setShowRouteTimeline] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [timelineError, setTimelineError] = useState<string | null>(null);
@@ -167,14 +190,34 @@ export function AdminJourneyView({
   };
 
   const selectedUser = employees.find((e) => e.id === selectedUserId) ?? null;
-  const userAttendance = useMemo(
-    () => demoState.attendance.filter((a) => a.userId === selectedUserId),
-    [demoState.attendance, selectedUserId],
-  );
-  const isOnDuty = userAttendance.some((a) => a.checkOutAt === null && a.date === todayLocalIso());
+  const isToday = selectedDate === todayLocalIso();
 
-  const points = timelineData?.points ?? [];
-  const segments = timelineData?.segments ?? [];
+  const onDutyUserIds = useMemo(() => {
+    const today = todayLocalIso();
+    return new Set(
+      demoState.attendance
+        .filter((a) => a.checkOutAt === null && a.date === today)
+        .map((a) => a.userId),
+    );
+  }, [demoState.attendance]);
+
+  const isOnDuty = selectedUserId ? onDutyUserIds.has(selectedUserId) : false;
+
+  const points = useMemo(() => timelineData?.points ?? [], [timelineData?.points]);
+  const segments = useMemo(() => timelineData?.segments ?? [], [timelineData?.segments]);
+  const filteredPoints = useMemo(() => filterRoutePoints(points), [points]);
+  const filteredOutCount = Math.max(0, points.length - filteredPoints.length);
+
+  const filteredDistanceKm = useMemo(() => {
+    let total = 0;
+    for (let i = 1; i < filteredPoints.length; i++) {
+      const prev = filteredPoints[i - 1];
+      const curr = filteredPoints[i];
+      if (prev && curr) total += haversineKm(prev, curr);
+    }
+    return total;
+  }, [filteredPoints]);
+
   const summary = timelineData?.summary ?? {
     totalPoints: 0,
     totalDistanceKm: 0,
@@ -184,15 +227,36 @@ export function AdminJourneyView({
     moveCount: 0,
   };
 
-  const startPoint = points[0] ?? null;
-  const latestPoint = points[points.length - 1] ?? null;
-  const isToday = selectedDate === todayLocalIso();
+  const displayDistanceKm =
+    filteredOutCount > 0 ? filteredDistanceKm : summary.totalDistanceKm || filteredDistanceKm;
+
+  const startPoint = filteredPoints[0] ?? points[0] ?? null;
+  const latestPoint =
+    filteredPoints[filteredPoints.length - 1] ?? points[points.length - 1] ?? null;
+  const latestAgeMin = minutesSince(latestPoint?.capturedAt ?? null);
+  const isLiveCapture = isToday && isOnDuty && latestAgeMin !== null && latestAgeMin <= 5;
+
+  // Build latest capture row per employee from demoState.locations
+  const latestCaptureRows = useMemo(() => {
+    const byUser = new Map<string, DemoLocationPoint>();
+    for (const loc of demoState.locations) {
+      const prev = byUser.get(loc.userId);
+      if (!prev || Date.parse(loc.capturedAt) > Date.parse(prev.capturedAt)) {
+        byUser.set(loc.userId, loc);
+      }
+    }
+    return employees.map((emp) => ({
+      employee: emp,
+      latest: byUser.get(emp.id) ?? null,
+      onDuty: onDutyUserIds.has(emp.id),
+    }));
+  }, [demoState.locations, employees, onDutyUserIds]);
 
   return (
     <div className="space-y-5">
-      {/* Figma Filter Bar Card */}
-      <Card>
-        <CardContent className="flex flex-wrap items-end justify-between gap-4 p-4 sm:p-5">
+      {/* Compact Filter Bar Card */}
+      <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
+        <CardContent className="flex flex-wrap items-end justify-between gap-4 p-5">
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
               <p className="text-[11px] font-semibold tracking-wider text-[#53697D] uppercase">
@@ -229,7 +293,7 @@ export function AdminJourneyView({
                   aria-label="Previous day"
                   onClick={() => setSelectedDate((d) => shiftDate(d, -1))}
                 >
-                  <ChevronLeft className="h-4 w-4" />
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 </Button>
                 <Input
                   type="date"
@@ -248,7 +312,7 @@ export function AdminJourneyView({
                   aria-label="Next day"
                   onClick={() => setSelectedDate((d) => shiftDate(d, 1))}
                 >
-                  <ChevronRight className="h-4 w-4" />
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
                 </Button>
                 {!isToday && (
                   <Button
@@ -290,7 +354,7 @@ export function AdminJourneyView({
               className="h-10 px-4"
               onClick={() => void handleManualRefresh()}
             >
-              <RefreshCw className={refreshing ? "animate-spin" : ""} />
+              <RefreshCw className={refreshing ? "animate-spin" : ""} aria-hidden="true" />
               Refresh
             </Button>
           </div>
@@ -306,96 +370,54 @@ export function AdminJourneyView({
         </div>
       )}
 
-      {/* Day Summary KPIs */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <Card>
-          <CardContent className="p-4 sm:p-5">
-            <p className="text-xs font-medium text-[#53697D]">Duty status</p>
-            <div className="mt-2.5">
-              <StatusBadge status={isOnDuty ? "On Duty" : "Off Duty"} />
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4 sm:p-5">
-            <p className="text-xs font-medium text-[#53697D]">Distance covered</p>
-            <p className="mt-1 font-[family-name:var(--font-manrope)] text-2xl font-bold tracking-tight text-[#142E43] tabular-nums">
-              {summary.totalDistanceKm.toFixed(2)} km
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4 sm:p-5">
-            <p className="text-xs font-medium text-[#53697D]">Moving time</p>
-            <p className="mt-1 font-[family-name:var(--font-manrope)] text-2xl font-bold tracking-tight text-[#279B70] tabular-nums">
-              {formatDuration(summary.movingMinutes)}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4 sm:p-5">
-            <p className="text-xs font-medium text-[#53697D]">Stopped time</p>
-            <p className="mt-1 font-[family-name:var(--font-manrope)] text-2xl font-bold tracking-tight text-[#B86214] tabular-nums">
-              {formatDuration(summary.stoppedMinutes)}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4 sm:p-5">
-            <p className="text-xs font-medium text-[#53697D]">Saved points</p>
-            <p className="mt-1 font-[family-name:var(--font-manrope)] text-2xl font-bold tracking-tight text-[#142E43] tabular-nums">
-              {summary.totalPoints}
-              <span className="ml-1.5 font-sans text-[11px] font-normal text-[#53697D]">
-                / 360 hr
-              </span>
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Main Split View: Live Street Map (Left) + Figma Day Timeline Inspector (Right) */}
-      <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
-        {/* Interactive Leaflet Street Map */}
-        <Card>
-          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
+      {/* Main 2-Column Layout: Map (~68%) + Selected Employee Inspector (~32%) */}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+        {/* Left Card: Latest recorded employee locations */}
+        <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 p-5 pb-3">
             <div className="space-y-0.5">
-              <CardTitle className="text-base">
-                {selectedUser?.name ?? "Employee"} · Recorded locations
+              <CardTitle className="font-[family-name:var(--font-manrope)] text-base font-bold text-[#142E43]">
+                Latest recorded employee locations
               </CardTitle>
-              <CardDescription className="text-xs">
-                {selectedDate} · Connected segments are estimated between saved GPS pins.
+              <CardDescription className="text-xs text-[#53697D]">
+                {selectedUser?.name ?? "Employee"} · {selectedDate}
               </CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {filteredOutCount > 0 && (
+                <span className="inline-flex items-center rounded-full border border-[#F5D3A8] bg-[#FEF3E7] px-2.5 py-1 text-[11px] font-semibold text-[#B86214] tabular-nums">
+                  {filteredOutCount} spike{filteredOutCount === 1 ? "" : "s"} filtered
+                </span>
+              )}
+              {segments.length > 0 && (
+                <Button
+                  type="button"
+                  variant={showRouteTimeline ? "navy" : "outline"}
+                  size="sm"
+                  onClick={() => setShowRouteTimeline((prev) => !prev)}
+                >
+                  <Route className="h-3.5 w-3.5" aria-hidden="true" />
+                  {showRouteTimeline ? "Hide route" : "View route"}
+                </Button>
+              )}
               {startPoint && (
                 <Button asChild variant="outline" size="sm">
                   <a href={mapUrl(startPoint.lat, startPoint.lng)} target="_blank" rel="noreferrer">
-                    Start pin <ExternalLink />
-                  </a>
-                </Button>
-              )}
-              {latestPoint && (
-                <Button asChild size="sm">
-                  <a
-                    href={mapUrl(latestPoint.lat, latestPoint.lng)}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Latest pin <ExternalLink />
+                    Start pin <ExternalLink aria-hidden="true" />
                   </a>
                 </Button>
               )}
             </div>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-3 p-5 pt-0">
             {points.length === 0 ? (
-              <div className="flex h-[420px] flex-col items-center justify-center rounded-[12px] border border-dashed border-[#D5E0EA] bg-[#F7F9FC] px-4 text-center text-xs text-[#53697D]">
-                <MapPin className="mb-2 h-6 w-6 text-[#53697D]" />
+              <div className="flex h-[380px] flex-col items-center justify-center rounded-[12px] border border-dashed border-[#D5E0EA] bg-[#F7F9FC] px-4 text-center text-xs text-[#53697D]">
+                <MapPin className="mb-2 h-6 w-6 text-[#53697D]" aria-hidden="true" />
                 <p className="font-semibold text-[#142E43]">
                   No GPS trail saved for {selectedDate}
                 </p>
                 <p className="mt-1">
-                  Start tracking in the Brivet Android APK to record points into MongoDB.
+                  Start duty tracking in the Brivet Android APK to record points.
                 </p>
               </div>
             ) : (
@@ -406,8 +428,8 @@ export function AdminJourneyView({
                   selectedSegmentId={selectedSegmentId}
                   employeeName={selectedUser?.name ?? "Employee"}
                 />
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#DFE7EF] bg-[#F7F9FC] px-3.5 py-2 text-[11px] font-medium text-[#53697D]">
-                  <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#DFE7EF] bg-[#F7F9FC] px-3.5 py-2.5 text-[11px] font-medium text-[#53697D]">
+                  <div className="flex flex-wrap items-center gap-4">
                     <span className="inline-flex items-center gap-1.5">
                       <span className="h-2.5 w-2.5 rounded-full bg-[#142E43]" /> Start
                     </span>
@@ -419,133 +441,345 @@ export function AdminJourneyView({
                     </span>
                   </div>
                   <span className="tabular-nums">
-                    {points.length} real GPS point{points.length === 1 ? "" : "s"} plotted
+                    Estimated distance connects filtered recorded points
                   </span>
                 </div>
               </div>
             )}
 
-            {latestPoint && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#BEE5D6] bg-[#E9F7F1] px-4 py-3 text-xs text-[#1E7E5A]">
-                <div>
-                  <p className="font-semibold">Last successful GPS capture</p>
-                  <p className="mt-0.5 font-mono text-[11px] text-[#142E43] tabular-nums">
-                    {latestPoint.lat.toFixed(6)}, {latestPoint.lng.toFixed(6)} ·{" "}
-                    {sourceBadgeLabel(latestPoint.source)} ({latestPoint.mode})
-                  </p>
+            {showRouteTimeline && segments.length > 0 && (
+              <div className="rounded-[12px] border border-[#DFE7EF] bg-[#F7F9FC]/60 p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-[family-name:var(--font-manrope)] text-sm font-bold text-[#142E43]">
+                      Day timeline
+                    </p>
+                    <p className="text-[11px] text-[#53697D]">
+                      {summary.stopCount} stop{summary.stopCount === 1 ? "" : "s"} ·{" "}
+                      {summary.moveCount} leg{summary.moveCount === 1 ? "" : "s"} · click to focus
+                      map
+                    </p>
+                  </div>
+                  {selectedSegmentId && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-xs text-[#F28C28] hover:bg-[#FEF3E7] hover:text-[#B86214]"
+                      onClick={() => setSelectedSegmentId(null)}
+                    >
+                      Show all
+                    </Button>
+                  )}
                 </div>
-                <span className="font-semibold tabular-nums">
-                  {formatClockSeconds(latestPoint.capturedAt)}
-                </span>
+                <ol className="relative max-h-[260px] space-y-2 overflow-y-auto border-l-2 border-[#DFE7EF] pl-4 pr-1">
+                  {segments.map((seg: TimelineSegment) => {
+                    const isStop = seg.kind === "stop";
+                    const isSelected = seg.id === selectedSegmentId;
+                    return (
+                      <li key={seg.id} className="relative">
+                        <span
+                          className={`absolute -left-[23px] top-3 flex h-3 w-3 items-center justify-center rounded-full border-2 border-white ${
+                            isStop ? "bg-[#F28C28]" : "bg-[#279B70]"
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedSegmentId((prev) => (prev === seg.id ? null : seg.id))
+                          }
+                          className={`w-full cursor-pointer rounded-[10px] border px-3 py-2 text-left transition ${
+                            isSelected
+                              ? isStop
+                                ? "border-[#F28C28] bg-[#FEF3E7]"
+                                : "border-[#279B70] bg-[#E9F7F1]"
+                              : "border-[#DFE7EF] bg-white hover:bg-[#F7F9FC]"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                            <span
+                              className={`inline-flex items-center gap-1 ${
+                                isStop ? "text-[#B86214]" : "text-[#1E7E5A]"
+                              }`}
+                            >
+                              {isStop ? (
+                                <StopCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                              ) : (
+                                <Route className="h-3.5 w-3.5" aria-hidden="true" />
+                              )}
+                              {isStop ? "Stopped" : "Moving"}
+                            </span>
+                            <span className="text-[10px] text-[#53697D] tabular-nums">
+                              {formatDuration(seg.durationMinutes)}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex items-center gap-1 text-[10px] text-[#53697D] tabular-nums">
+                            <Clock3 className="h-3 w-3" aria-hidden="true" />
+                            {formatClock(seg.startAt)} – {formatClock(seg.endAt)}
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
               </div>
             )}
           </CardContent>
         </Card>
 
-        {/* Timeline Rail Inspector */}
-        <Card>
-          <CardHeader className="border-b border-[#DFE7EF] pb-4">
-            <div className="flex items-center justify-between gap-2">
-              <CardTitle className="text-base">Day timeline</CardTitle>
-              {selectedSegmentId && (
+        {/* Right Card: Selected Employee Inspector */}
+        <div className="space-y-5">
+          <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
+            <CardContent className="space-y-4 p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <Avatar className="h-11 w-11 shrink-0 border border-[#DFE7EF] bg-[#142E43] text-white">
+                    <AvatarFallback className="bg-[#142E43] text-xs font-bold text-white">
+                      {getInitials(selectedUser?.name ?? "EM")}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="min-w-0">
+                    <h2 className="truncate font-[family-name:var(--font-manrope)] text-base font-bold text-[#142E43]">
+                      {selectedUser?.name ?? "No employee selected"}
+                    </h2>
+                    <p className="truncate text-xs text-[#53697D]">
+                      {selectedUser?.employeeCode ?? "—"} ·{" "}
+                      {selectedUser?.territoryLabel ?? "No territory"}
+                    </p>
+                  </div>
+                </div>
+                <StatusBadge status={isOnDuty ? "On Duty" : "Off Duty"} />
+              </div>
+
+              <div className="divide-y divide-[#DFE7EF] rounded-[12px] border border-[#DFE7EF] bg-[#F7F9FC]/60 px-3.5 text-xs">
+                <div className="flex items-center justify-between gap-2 py-2.5">
+                  <span className="text-[#53697D]">Latest capture</span>
+                  <span className="font-semibold text-[#142E43] tabular-nums">
+                    {latestPoint ? formatClockSeconds(latestPoint.capturedAt) : "No capture"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 py-2.5">
+                  <span className="text-[#53697D]">Accuracy</span>
+                  <span className="font-semibold text-[#142E43] tabular-nums">
+                    {latestPoint?.accuracyMeters !== null &&
+                    latestPoint?.accuracyMeters !== undefined
+                      ? `±${Math.round(latestPoint.accuracyMeters)} m`
+                      : "Not reported"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 py-2.5">
+                  <span className="text-[#53697D]">Coordinates</span>
+                  <span className="font-mono text-[11px] font-semibold text-[#142E43] tabular-nums">
+                    {latestPoint
+                      ? `${latestPoint.lat.toFixed(5)}, ${latestPoint.lng.toFixed(5)}`
+                      : "—"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 py-2.5">
+                  <span className="text-[#53697D]">Distance (est.)</span>
+                  <span className="font-semibold text-[#142E43] tabular-nums">
+                    {displayDistanceKm.toFixed(2)} km
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 py-2.5">
+                  <span className="text-[#53697D]">Filtered points</span>
+                  <span className="font-semibold text-[#142E43] tabular-nums">
+                    {filteredPoints.length} of {points.length}
+                    {filteredOutCount > 0 ? ` (${filteredOutCount} dropped)` : ""}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 py-2.5">
+                  <span className="text-[#53697D]">Duty status</span>
+                  <span className="font-semibold text-[#142E43]">
+                    {isOnDuty ? "On duty" : "Off duty"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {latestPoint ? (
+                  <Button
+                    asChild
+                    className="h-11 w-full rounded-[12px] bg-[#F28C28] font-semibold text-white hover:bg-[#DD7A19]"
+                  >
+                    <a
+                      href={mapUrl(latestPoint.lat, latestPoint.lng)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open in Maps <ExternalLink aria-hidden="true" />
+                    </a>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    disabled
+                    className="h-11 w-full rounded-[12px] bg-[#F28C28] font-semibold text-white"
+                  >
+                    Open in Maps
+                  </Button>
+                )}
+
                 <Button
                   type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 px-2 text-xs text-[#F28C28] hover:bg-[#FEF3E7] hover:text-[#B86214]"
-                  onClick={() => setSelectedSegmentId(null)}
+                  variant="outline"
+                  onClick={() => setShowRawPings((prev) => !prev)}
+                  className="h-10 w-full rounded-[12px] border-[#D5E0EA] font-semibold text-[#142E43]"
                 >
-                  Show all
+                  {showRawPings ? "Hide raw GPS log" : "View raw GPS log"}
                 </Button>
-              )}
-            </div>
-            <CardDescription className="text-xs">
-              {segments.length === 0
-                ? "No stops or travel legs recorded."
-                : `${summary.stopCount} stop${summary.stopCount === 1 ? "" : "s"} · ${summary.moveCount} leg${summary.moveCount === 1 ? "" : "s"} · click to focus map`}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="max-h-[500px] overflow-y-auto p-4 sm:p-5">
-            {segments.length === 0 ? (
-              <div className="rounded-[12px] border border-dashed border-[#D5E0EA] bg-[#F7F9FC] px-4 py-10 text-center text-xs text-[#53697D]">
-                <MapPin className="mx-auto mb-2 h-5 w-5" />
-                No GPS timeline recorded on {selectedDate}.
               </div>
-            ) : (
-              <ol className="relative space-y-2.5 border-l-2 border-[#DFE7EF] pl-4">
-                {segments.map((seg: TimelineSegment) => {
-                  const isStop = seg.kind === "stop";
-                  const isSelected = seg.id === selectedSegmentId;
-                  return (
-                    <li key={seg.id} className="relative">
-                      <span
-                        className={`absolute -left-[23px] top-3.5 flex h-3.5 w-3.5 items-center justify-center rounded-full border-2 border-white shadow-xs ${
-                          isStop ? "bg-[#F28C28]" : "bg-[#279B70]"
-                        }`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSelectedSegmentId((prev) => (prev === seg.id ? null : seg.id))
-                        }
-                        className={`w-full rounded-[12px] border px-3.5 py-3 text-left transition cursor-pointer ${
-                          isSelected
-                            ? isStop
-                              ? "border-[#F28C28] bg-[#FEF3E7] ring-1 ring-[#F28C28]/40"
-                              : "border-[#279B70] bg-[#E9F7F1] ring-1 ring-[#279B70]/40"
-                            : "border-[#DFE7EF] bg-white hover:bg-[#F7F9FC]"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
-                              isStop ? "text-[#B86214]" : "text-[#1E7E5A]"
-                            }`}
-                          >
-                            {isStop ? (
-                              <StopCircle className="h-3.5 w-3.5" />
-                            ) : (
-                              <Route className="h-3.5 w-3.5" />
-                            )}
-                            {isStop ? "Stopped" : "Moving"}
-                          </span>
-                          <span className="rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-semibold text-[#142E43] tabular-nums ring-1 ring-[#DFE7EF]">
-                            {formatDuration(seg.durationMinutes)}
-                          </span>
-                        </div>
-                        <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-[#53697D] tabular-nums">
-                          <Clock3 className="h-3 w-3" />
-                          {formatClock(seg.startAt)} – {formatClock(seg.endAt)}
-                        </div>
-                        <div className="mt-2 flex flex-wrap items-center justify-between gap-1 border-t border-[#DFE7EF]/70 pt-2 text-[11px] text-[#53697D]">
-                          {isStop ? (
-                            <span className="font-mono text-[10px] text-[#142E43]">
-                              {seg.centerLat.toFixed(5)}, {seg.centerLng.toFixed(5)}
-                            </span>
-                          ) : (
-                            <span className="font-medium text-[#142E43] tabular-nums">
-                              {seg.distanceKm.toFixed(2)} km · {seg.avgSpeedKmh} km/h avg
-                            </span>
-                          )}
-                          <span className="tabular-nums">{seg.pointCount} pts</span>
-                        </div>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ol>
-            )}
-          </CardContent>
-        </Card>
+
+              {isLiveCapture ? (
+                <div className="flex items-start gap-2.5 rounded-[12px] border border-[#BEE5D6] bg-[#E9F7F1] p-3 text-xs text-[#1E7E5A]">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <div>
+                    <p className="font-semibold">Recent capture received</p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed">
+                      Last recorded fix arrived{" "}
+                      {latestAgeMin === 0 ? "just now" : `${latestAgeMin} min ago`} from{" "}
+                      {latestPoint ? sourceBadgeLabel(latestPoint.source) : "device"}.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-start gap-2.5 rounded-[12px] border border-[#F5D3A8] bg-[#FEF3E7] p-3 text-xs text-[#B86214]">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <div>
+                    <p className="font-semibold">
+                      {latestPoint ? "Last-known capture shown" : "No capture recorded"}
+                    </p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed">
+                      {latestPoint
+                        ? `Showing the last saved GPS point (${formatClockSeconds(latestPoint.capturedAt)} IST). Continuous tracking only runs while on duty.`
+                        : "Waiting for the first valid GPS fix on this date."}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
       </div>
 
+      {/* Bottom Full-Width Card: Latest capture list */}
+      <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
+        <CardHeader className="p-5 pb-3">
+          <CardTitle className="font-[family-name:var(--font-manrope)] text-base font-bold text-[#142E43]">
+            Latest capture list
+          </CardTitle>
+          <CardDescription className="text-xs text-[#53697D]">
+            Most recent saved GPS coordinate for each employee.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow className="border-[#DFE7EF] bg-[#F7F9FC]/70 hover:bg-[#F7F9FC]/70">
+                  <TableHead className="pl-5 text-[11px] font-semibold uppercase text-[#53697D]">
+                    Employee
+                  </TableHead>
+                  <TableHead className="text-[11px] font-semibold uppercase text-[#53697D]">
+                    Location / Coordinates
+                  </TableHead>
+                  <TableHead className="text-[11px] font-semibold uppercase text-[#53697D]">
+                    Captured at
+                  </TableHead>
+                  <TableHead className="text-[11px] font-semibold uppercase text-[#53697D]">
+                    Accuracy
+                  </TableHead>
+                  <TableHead className="text-[11px] font-semibold uppercase text-[#53697D]">
+                    Source
+                  </TableHead>
+                  <TableHead className="text-[11px] font-semibold uppercase text-[#53697D]">
+                    Status
+                  </TableHead>
+                  <TableHead className="pr-5 text-right text-[11px] font-semibold uppercase text-[#53697D]">
+                    Action
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {latestCaptureRows.map(({ employee, latest, onDuty }) => {
+                  const isSelectedRow = employee.id === selectedUserId;
+                  return (
+                    <TableRow
+                      key={employee.id}
+                      className={
+                        isSelectedRow
+                          ? "border-[#DFE7EF] bg-[#FEF3E7]/40"
+                          : "border-[#DFE7EF] hover:bg-[#F7F9FC]"
+                      }
+                    >
+                      <TableCell className="pl-5 font-semibold text-[#142E43]">
+                        <div>
+                          <p className="text-xs font-bold">{employee.name}</p>
+                          <p className="text-[11px] font-normal text-[#53697D]">
+                            {employee.employeeCode ?? employee.territoryLabel}
+                          </p>
+                        </div>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs text-[#142E43] tabular-nums">
+                        {latest ? `${latest.lat.toFixed(5)}, ${latest.lng.toFixed(5)}` : "—"}
+                      </TableCell>
+                      <TableCell className="text-xs text-[#53697D] tabular-nums">
+                        {latest ? formatClockSeconds(latest.capturedAt) : "No fix"}
+                      </TableCell>
+                      <TableCell className="text-xs text-[#142E43] tabular-nums">
+                        {latest?.accuracyMeters !== null && latest?.accuracyMeters !== undefined
+                          ? `±${Math.round(latest.accuracyMeters)} m`
+                          : "—"}
+                      </TableCell>
+                      <TableCell>
+                        {latest ? (
+                          <Badge variant="info" className="text-[10px]">
+                            {sourceBadgeLabel(latest.source)}
+                          </Badge>
+                        ) : (
+                          <span className="text-xs text-[#53697D]">—</span>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={onDuty ? "On Duty" : "Off Duty"} />
+                      </TableCell>
+                      <TableCell className="pr-5 text-right">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setSelectedUserId(employee.id)}
+                          className="h-8 px-2.5 text-xs font-semibold text-[#F28C28] hover:bg-[#FEF3E7] hover:text-[#B86214]"
+                        >
+                          Inspect <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+                {latestCaptureRows.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-8 text-center text-xs text-[#53697D]">
+                      No employees found.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Expandable Raw GPS Log */}
-      <Card>
-        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
+      <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 p-5 pb-3">
           <div>
-            <CardTitle className="text-base">Raw GPS log ({points.length})</CardTitle>
-            <CardDescription className="text-xs">
-              Every coordinate saved to MongoDB for {selectedDate}.
+            <CardTitle className="font-[family-name:var(--font-manrope)] text-base font-bold text-[#142E43]">
+              Raw GPS log ({points.length})
+            </CardTitle>
+            <CardDescription className="text-xs text-[#53697D]">
+              All unfiltered coordinates saved for {selectedDate} (spike filtering applies only to
+              the map path and estimated distance).
             </CardDescription>
           </div>
           <Button
@@ -558,7 +792,7 @@ export function AdminJourneyView({
           </Button>
         </CardHeader>
         {showRawPings && (
-          <CardContent className="max-h-80 overflow-y-auto">
+          <CardContent className="max-h-80 overflow-y-auto p-5 pt-0">
             {points.length === 0 ? (
               <p className="rounded-[12px] border border-dashed border-[#D5E0EA] bg-[#F7F9FC] px-4 py-6 text-center text-xs text-[#53697D]">
                 No raw GPS points recorded on {selectedDate}.
@@ -571,7 +805,7 @@ export function AdminJourneyView({
                     className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#DFE7EF] bg-[#F7F9FC]/60 px-3.5 py-2 text-xs"
                   >
                     <div className="flex items-center gap-2">
-                      <Navigation className="h-3.5 w-3.5 text-[#279B70]" />
+                      <Navigation className="h-3.5 w-3.5 text-[#279B70]" aria-hidden="true" />
                       <span className="font-mono text-[#142E43] tabular-nums">
                         {pt.lat.toFixed(6)}, {pt.lng.toFixed(6)}
                       </span>
@@ -591,7 +825,7 @@ export function AdminJourneyView({
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#142E43] hover:text-[#F28C28]"
                       >
-                        Map <ExternalLink className="h-3 w-3" />
+                        Map <ExternalLink className="h-3 w-3" aria-hidden="true" />
                       </a>
                       <span className="text-[#53697D] tabular-nums">
                         {formatClockSeconds(pt.capturedAt)}

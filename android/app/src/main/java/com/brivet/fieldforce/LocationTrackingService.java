@@ -86,6 +86,12 @@ public class LocationTrackingService extends Service {
     private static final int MAX_BATCH_SIZE = 50;
     private static final long DEFAULT_INTERVAL_MS = 10_000L;
     private static final float MIN_DISTANCE_METERS = 5f;
+    private static final long GPS_PRIORITY_WINDOW_MS = 30_000L;
+    private static final float MAX_GPS_ACCURACY_METERS = 50f;
+    private static final float MAX_NETWORK_ACCURACY_METERS = 120f;
+    private static final double MAX_IMPLIED_SPEED_KMH = 160.0;
+    private static final double MIN_SPIKE_DISTANCE_METERS = 50.0;
+    private static final long MAX_FIX_AGE_MS = 20_000L;
     private static final Object QUEUE_LOCK = new Object();
 
     private LocationManager locationManager;
@@ -93,14 +99,16 @@ public class LocationTrackingService extends Service {
     private ScheduledExecutorService scheduler;
     private ExecutorService uploadExecutor;
     private static final AtomicBoolean UPLOAD_IN_FLIGHT = new AtomicBoolean(false);
-    private Location lastFix;
-    private long lastEnqueuedAtMs = 0L;
+    private Location lastAcceptedFix;
+    private long lastGpsFixMs = 0L;
     private boolean listenerRegistered = false;
 
     private final LocationListener locationListener = new LocationListener() {
         @Override
         public void onLocationChanged(@NonNull Location location) {
-            lastFix = location;
+            if (!shouldAcceptLocation(location)) {
+                return;
+            }
             enqueueLocation(location);
             triggerFlushAsync();
         }
@@ -431,7 +439,7 @@ public class LocationTrackingService extends Service {
             }
             listenerRegistered = requestedAny;
 
-            // Seed with the freshest last-known fix if available.
+            // Seed with the freshest last-known fix if available and passes quality/age checks.
             Location best = null;
             if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
                 best = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
@@ -439,8 +447,7 @@ public class LocationTrackingService extends Service {
             if (best == null && locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
                 best = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
             }
-            if (best != null) {
-                lastFix = best;
+            if (best != null && shouldAcceptLocation(best)) {
                 enqueueLocation(best);
             }
             if (!requestedAny) {
@@ -464,18 +471,62 @@ public class LocationTrackingService extends Service {
         }
     }
 
+    private boolean shouldAcceptLocation(@NonNull Location location) {
+        long nowMs = System.currentTimeMillis();
+        long fixTimeMs = location.getTime() > 0L ? location.getTime() : nowMs;
+
+        // Ignore stale cached Android fixes older than 20s.
+        if (nowMs - fixTimeMs > MAX_FIX_AGE_MS) {
+            return false;
+        }
+
+        String provider = location.getProvider();
+        boolean isGps = LocationManager.GPS_PROVIDER.equals(provider);
+        boolean isNetwork = LocationManager.NETWORK_PROVIDER.equals(provider);
+
+        // Provider priority: drop NETWORK_PROVIDER fixes while a fresh GPS fix exists (<30s).
+        if (isNetwork && lastGpsFixMs > 0L && (nowMs - lastGpsFixMs) <= GPS_PRIORITY_WINDOW_MS) {
+            return false;
+        }
+
+        // Accuracy filtering: strict for GPS, moderate for network fallback.
+        if (location.hasAccuracy()) {
+            float accuracy = location.getAccuracy();
+            if (isGps && accuracy > MAX_GPS_ACCURACY_METERS) {
+                return false;
+            }
+            if (!isGps && accuracy > MAX_NETWORK_ACCURACY_METERS) {
+                return false;
+            }
+        }
+
+        // Implied-speed spike guard (>160 km/h over >50m jump).
+        if (lastAcceptedFix != null) {
+            long prevTimeMs = lastAcceptedFix.getTime() > 0L ? lastAcceptedFix.getTime() : nowMs;
+            long dtMs = fixTimeMs - prevTimeMs;
+            if (dtMs > 0L) {
+                double distMeters = lastAcceptedFix.distanceTo(location);
+                double speedKmh = (distMeters / (dtMs / 1000.0)) * 3.6;
+                if (distMeters > MIN_SPIKE_DISTANCE_METERS && speedKmh > MAX_IMPLIED_SPEED_KMH) {
+                    return false;
+                }
+            }
+        }
+
+        if (isGps) {
+            lastGpsFixMs = nowMs;
+        }
+        lastAcceptedFix = location;
+        return true;
+    }
+
     private void startScheduler(long intervalMs) {
         stopScheduler();
         scheduler = Executors.newSingleThreadScheduledExecutor();
         long tickMs = Math.max(10_000L, intervalMs);
+        // Heartbeat only flushes queued fixes; never re-stamps stale coordinates.
         scheduler.scheduleAtFixedRate(() -> {
             try {
-                long now = System.currentTimeMillis();
-                if (lastFix != null && now - lastEnqueuedAtMs >= tickMs - 500L) {
-                    Location heartbeat = new Location(lastFix);
-                    heartbeat.setTime(now);
-                    enqueueLocation(heartbeat);
-                }
                 flushQueueSync(this);
             } catch (Exception ignored) {
                 // Keep scheduler alive.
@@ -493,7 +544,6 @@ public class LocationTrackingService extends Service {
     private void enqueueLocation(Location location) {
         long capturedMs = location.getTime() > 0L ? location.getTime() : System.currentTimeMillis();
         String capturedAt = toIsoUtc(capturedMs);
-        lastEnqueuedAtMs = System.currentTimeMillis();
 
         try {
             JSONObject point = new JSONObject();
@@ -501,7 +551,10 @@ public class LocationTrackingService extends Service {
             point.put("lat", location.getLatitude());
             point.put("lng", location.getLongitude());
             if (location.hasAccuracy()) {
-                point.put("accuracy", Math.round(location.getAccuracy() * 100.0) / 100.0);
+                double roundedAccuracy = Math.round(location.getAccuracy() * 100.0) / 100.0;
+                // Backend schema expects accuracyMeters; keep accuracy for backwards compatibility.
+                point.put("accuracyMeters", roundedAccuracy);
+                point.put("accuracy", roundedAccuracy);
             }
             if (location.hasSpeed()) {
                 point.put("speed", Math.round(location.getSpeed() * 100.0) / 100.0);

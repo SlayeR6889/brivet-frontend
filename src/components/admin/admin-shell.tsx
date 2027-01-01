@@ -50,9 +50,9 @@ export const ADMIN_NAV_ITEMS: Array<{
     href: "/admin/gps",
     label: "GPS Tracking",
     icon: Route,
-    eyebrow: "FIELD ACTIVITY",
+    eyebrow: "WORKSPACE",
     title: "GPS tracking",
-    description: "Recorded location pins, route segments, and activity timeline.",
+    description: "Latest recorded employee locations and route capture details.",
   },
   {
     href: "/admin/employees",
