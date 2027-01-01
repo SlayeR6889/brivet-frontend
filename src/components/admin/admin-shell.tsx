@@ -76,7 +76,7 @@ export const ADMIN_NAV_ITEMS: Array<{
     icon: ClipboardList,
     eyebrow: "FIELD ACTIVITY",
     title: "Clinic visits",
-    description: "Manual outlet and clinic visit records submitted by field reps.",
+    description: "Store visits, license numbers, linked orders, and photo proof records.",
   },
   {
     href: "/admin/orders",

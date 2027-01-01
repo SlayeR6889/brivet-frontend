@@ -39,6 +39,7 @@ import {
 } from "@/components/admin/admin-sections";
 import { AdminJourneyView } from "@/components/admin-journey-view";
 import { BackendStatus } from "@/components/backend-status";
+import { EmployeeVisitFlow } from "@/components/employee-visit-flow";
 import { GpsProvider, useGpsTracker, type GpsSyncState } from "@/components/gps-provider";
 import { GpsTrackerCard } from "@/components/gps-tracker-card";
 import { LoginScreen } from "@/components/login-screen";
@@ -57,7 +58,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { Textarea } from "@/components/ui/textarea";
 import { getStoredSession, logoutSession, type AuthSession } from "@/lib/auth";
 import {
   downloadReportCsv,
@@ -73,10 +73,8 @@ import {
   postOrder,
   postSyncBatch,
   postTeamMember,
-  postVisit,
   type DemoState,
   type QueuedOperation,
-  type VisitOutcome,
 } from "@/lib/demo-api";
 import { publicEnv } from "@/lib/env";
 import type { GpsSnapshot } from "@/lib/location";
@@ -245,14 +243,6 @@ export function BrivetDemo() {
   const [queue, setQueue] = useState<QueuedOperation[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
-
-  // Visit form state
-  const [visitOutlet, setVisitOutlet] = useState("");
-  const [visitContact, setVisitContact] = useState("");
-  const [visitPhone, setVisitPhone] = useState("");
-  const [visitOutcome, setVisitOutcome] = useState<VisitOutcome>("Order Discussed");
-  const [visitNotes, setVisitNotes] = useState("");
-  const [visitError, setVisitError] = useState<string | null>(null);
 
   // Order form state
   const [orderOutlet, setOrderOutlet] = useState("");
@@ -525,52 +515,6 @@ export function BrivetDemo() {
       await loadData();
       showToast("Duty ended.", "ok");
     }
-  };
-
-  const handleCreateVisit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeEmployee) return;
-    setVisitError(null);
-
-    if (visitOutlet.trim().length < 2) {
-      setVisitError("Please enter an outlet name (at least 2 characters).");
-      return;
-    }
-    if (visitContact.trim().length < 2) {
-      setVisitError("Please enter a contact person name.");
-      return;
-    }
-
-    const payload = {
-      outletName: visitOutlet.trim(),
-      contactName: visitContact.trim(),
-      phone: visitPhone.trim(),
-      outcome: visitOutcome,
-      notes: visitNotes.trim(),
-    };
-
-    if (simulateOffline) {
-      handleQueueOp({
-        id: `q-${Date.now()}`,
-        type: "visit",
-        label: `Visit: ${payload.outletName}`,
-        queuedAt: new Date().toISOString(),
-        payload: { ...payload, visitedAt: new Date().toISOString() },
-      });
-    } else {
-      const res = await postVisit(payload);
-      if (!res.ok) {
-        setVisitError(res.message);
-        return;
-      }
-      await loadData();
-      showToast(`Visit logged for ${payload.outletName}.`, "ok");
-    }
-
-    setVisitOutlet("");
-    setVisitContact("");
-    setVisitPhone("");
-    setVisitNotes("");
   };
 
   const handleCreateOrder = async (e: React.FormEvent) => {
@@ -1079,88 +1023,32 @@ export function BrivetDemo() {
 
               {employeeTab === "visits" && (
                 <div className="space-y-4">
-                  <Card>
-                    <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
-                      <div className="space-y-1">
-                        <CardTitle className="text-base">Log Manual Visit</CardTitle>
-                        <CardDescription className="text-xs">
-                          No GPS stamp or photo required in Starter.
-                        </CardDescription>
-                      </div>
-                      <StatusBadge status="Starter gated" />
-                    </CardHeader>
-                    <CardContent>
-                      <form onSubmit={(e) => void handleCreateVisit(e)} className="grid gap-3.5">
-                        {visitError && (
-                          <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
-                            {visitError}
-                          </p>
-                        )}
-                        <div className="grid gap-1.5">
-                          <Label htmlFor="visit-outlet">Outlet Name *</Label>
-                          <Input
-                            id="visit-outlet"
-                            value={visitOutlet}
-                            onChange={(e) => setVisitOutlet(e.target.value)}
-                            placeholder="e.g., GreenLeaf Wellness Clinic"
-                          />
-                        </div>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <div className="grid gap-1.5">
-                            <Label htmlFor="visit-contact">Contact Person *</Label>
-                            <Input
-                              id="visit-contact"
-                              value={visitContact}
-                              onChange={(e) => setVisitContact(e.target.value)}
-                              placeholder="Full name"
-                            />
-                          </div>
-                          <div className="grid gap-1.5">
-                            <Label htmlFor="visit-phone">Phone</Label>
-                            <Input
-                              id="visit-phone"
-                              value={visitPhone}
-                              onChange={(e) => setVisitPhone(e.target.value)}
-                              placeholder="Optional"
-                            />
-                          </div>
-                        </div>
-                        <div className="grid gap-1.5">
-                          <Label htmlFor="visit-outcome">Outcome</Label>
-                          <Select
-                            value={visitOutcome}
-                            onValueChange={(v) => setVisitOutcome(v as VisitOutcome)}
-                          >
-                            <SelectTrigger id="visit-outcome">
-                              <SelectValue placeholder="Select outcome" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="Order Discussed">Order Discussed</SelectItem>
-                              <SelectItem value="Follow-up Scheduled">
-                                Follow-up Scheduled
-                              </SelectItem>
-                              <SelectItem value="Product Demo">Product Demo</SelectItem>
-                              <SelectItem value="General Check-in">General Check-in</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="grid gap-1.5">
-                          <Label htmlFor="visit-notes">Notes</Label>
-                          <Textarea
-                            id="visit-notes"
-                            rows={2}
-                            value={visitNotes}
-                            onChange={(e) => setVisitNotes(e.target.value)}
-                            placeholder="Summary of discussion..."
-                          />
-                        </div>
-                        <Button type="submit" className="h-10 w-full">
-                          <Plus />
-                          {simulateOffline ? "Queue Visit Offline" : "Save Visit"}
-                        </Button>
-                      </form>
-                    </CardContent>
-                  </Card>
+                  <EmployeeVisitFlow
+                    employee={
+                      demoState.users.find((u) => u.id === activeEmployee?.id) ??
+                      (activeEmployee
+                        ? {
+                            id: activeEmployee.id,
+                            name: activeEmployee.name,
+                            email: activeEmployee.email,
+                            role: activeEmployee.role,
+                            status: activeEmployee.status,
+                            territoryLabel: activeEmployee.territoryLabel,
+                          }
+                        : null)
+                    }
+                    products={demoState.products}
+                    distributors={demoState.distributors}
+                    simulateOffline={simulateOffline}
+                    onQueueOffline={(ops) => {
+                      setQueue((prev) => [...prev, ...ops]);
+                      showToast(`Saved offline: ${ops.length} record(s) queued.`, "warn");
+                    }}
+                    onSuccess={async (message) => {
+                      await loadData();
+                      showToast(message, "ok");
+                    }}
+                  />
 
                   <div className="space-y-2.5">
                     {employeeVisits.map((visit) => (
@@ -1172,8 +1060,20 @@ export function BrivetDemo() {
                               <p className="text-xs text-muted-foreground">
                                 {visit.contactName} · {formatDateTime(visit.visitedAt)}
                               </p>
+                              {visit.licenseNumber && (
+                                <p className="mt-0.5 font-mono text-[11px] text-[#142E43]">
+                                  Lic: {visit.licenseNumber}
+                                </p>
+                              )}
                             </div>
-                            <StatusBadge status={visit.syncStatus} />
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {visit.proofPhotoDataUrl && (
+                                <Badge variant="success" className="text-[10px]">
+                                  Photo proof
+                                </Badge>
+                              )}
+                              <StatusBadge status={visit.syncStatus} />
+                            </div>
                           </div>
                           <p className="mt-2 text-xs text-muted-foreground">
                             <span className="font-medium text-foreground">{visit.outcome}:</span>{" "}

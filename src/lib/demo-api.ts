@@ -23,6 +23,7 @@ export const demoUserSchema = z.object({
   employeeCode: z.string().optional(),
   phone: z.string().optional(),
   assignedDistributor: z.string().optional(),
+  assignedDistributors: z.array(z.string()).default([]).optional(),
   createdAt: z.string().optional(),
 });
 
@@ -71,6 +72,13 @@ export const demoVisitSchema = z.object({
   visitedAt: z.string(),
   locationMode: z.string(),
   syncStatus: syncStatusSchema,
+  licenseNumber: z.string().optional(),
+  distributorId: z.string().optional(),
+  distributorName: z.string().optional(),
+  proofPhotoDataUrl: z.string().optional(),
+  lat: z.number().nullable().optional(),
+  lng: z.number().nullable().optional(),
+  accuracyMeters: z.number().nullable().optional(),
 });
 
 export const demoOrderLineSchema = z.object({
@@ -95,6 +103,11 @@ export const demoOrderSchema = z.object({
   reviewedBy: z.string().nullable(),
   reviewedAt: z.string().nullable(),
   syncStatus: syncStatusSchema,
+  visitId: z.string().optional(),
+  licenseNumber: z.string().optional(),
+  distributorId: z.string().optional(),
+  distributorName: z.string().optional(),
+  proofPhotoDataUrl: z.string().optional(),
 });
 
 export const locationSourceSchema = z.enum(["capacitor-android", "browser-pwa"]);
@@ -179,6 +192,13 @@ export type QueuedOperation =
         outcome: VisitOutcome;
         notes: string;
         visitedAt: string;
+        licenseNumber?: string;
+        distributorId?: string;
+        distributorName?: string;
+        proofPhotoDataUrl?: string;
+        lat?: number | null;
+        lng?: number | null;
+        accuracyMeters?: number | null;
       };
     }
   | {
@@ -191,6 +211,11 @@ export type QueuedOperation =
         notes: string;
         lines: Array<{ productId: string; quantity: number }>;
         createdAt: string;
+        visitId?: string;
+        licenseNumber?: string;
+        distributorId?: string;
+        distributorName?: string;
+        proofPhotoDataUrl?: string;
       };
     }
   | {
@@ -307,6 +332,14 @@ export function postVisit(payload: {
   phone: string;
   outcome: VisitOutcome;
   notes: string;
+  licenseNumber?: string;
+  distributorId?: string;
+  distributorName?: string;
+  proofPhotoDataUrl?: string;
+  lat?: number | null;
+  lng?: number | null;
+  accuracyMeters?: number | null;
+  visitedAt?: string;
 }) {
   return apiRequest<DemoVisit>("/api/v1/app/visits", {
     method: "POST",
@@ -318,6 +351,11 @@ export function postOrder(payload: {
   outletName: string;
   notes: string;
   lines: Array<{ productId: string; quantity: number }>;
+  visitId?: string;
+  licenseNumber?: string;
+  distributorId?: string;
+  distributorName?: string;
+  proofPhotoDataUrl?: string;
 }) {
   return apiRequest<DemoOrder>("/api/v1/app/orders", {
     method: "POST",
@@ -384,11 +422,26 @@ export function postTeamMember(payload: {
   employeeCode?: string;
   phone?: string;
   assignedDistributor?: string;
+  assignedDistributors?: string[];
   password?: string;
 }) {
   return apiRequest<DemoUser>("/api/v1/app/team", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+export function patchTeamMemberDistributors(
+  userId: string,
+  assignedDistributors: string[],
+  assignedDistributor?: string,
+) {
+  return apiRequest<DemoUser>(`/api/v1/app/team/${encodeURIComponent(userId)}/distributors`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      assignedDistributors,
+      ...(assignedDistributor !== undefined ? { assignedDistributor } : {}),
+    }),
   });
 }
 

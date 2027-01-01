@@ -8,6 +8,7 @@ import {
   fetchDemoBootstrap,
   patchDistributorWhatsappStatus,
   patchOrderStatus,
+  patchTeamMemberDistributors,
   patchTeamMemberRole,
   patchTeamMemberStatus,
   postDistributor,
@@ -23,6 +24,7 @@ export interface TeamMemberPayload {
   employeeCode?: string;
   phone?: string;
   assignedDistributor?: string;
+  assignedDistributors?: string[];
   password?: string;
 }
 
@@ -49,6 +51,10 @@ interface AdminContextValue {
   ) => Promise<{ ok: true } | { ok: false; message: string }>;
   toggleUserStatus: (userId: string, current: "Active" | "Inactive") => Promise<void>;
   changeUserRole: (userId: string, role: "employee" | "admin" | "manager") => Promise<void>;
+  updateUserDistributors: (
+    userId: string,
+    assignedDistributors: string[],
+  ) => Promise<{ ok: true } | { ok: false; message: string }>;
   addDistributor: (
     payload: DistributorPayload,
   ) => Promise<{ ok: true } | { ok: false; message: string }>;
@@ -158,6 +164,24 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     [reload, showToast],
   );
 
+  const updateUserDistributors = useCallback(
+    async (
+      userId: string,
+      assignedDistributors: string[],
+    ): Promise<{ ok: true } | { ok: false; message: string }> => {
+      const primary = assignedDistributors[0] ?? "";
+      const res = await patchTeamMemberDistributors(userId, assignedDistributors, primary);
+      if (!res.ok) {
+        showToast(res.message, "err");
+        return { ok: false, message: res.message };
+      }
+      await reload();
+      showToast(`Updated distributors for ${res.data.name}.`, "ok");
+      return { ok: true };
+    },
+    [reload, showToast],
+  );
+
   const addDistributor = useCallback(
     async (payload: DistributorPayload): Promise<{ ok: true } | { ok: false; message: string }> => {
       const res = await postDistributor(payload);
@@ -213,6 +237,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         addTeamMember,
         toggleUserStatus,
         changeUserRole,
+        updateUserDistributors,
         addDistributor,
         toggleDistributorWhatsapp,
         downloadReport,

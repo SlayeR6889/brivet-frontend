@@ -1,7 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Check, ChevronRight, Download, Search, ShieldCheck, X } from "lucide-react";
+import {
+  Camera,
+  Check,
+  ChevronRight,
+  Download,
+  ImageOff,
+  Search,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 import {
   formatDateTime,
   formatDuration,
@@ -261,91 +270,146 @@ export function AdminAttendanceSection({ demoState }: { demoState: DemoState }) 
   );
 }
 
-/* ================= CLINIC VISITS (Master-Detail) ================= */
+/* ================= CLINIC VISITS (Figma Master-Detail) ================= */
 export function AdminVisitsSection({ demoState }: { demoState: DemoState }) {
   const [query, setQuery] = useState("");
   const [outcomeFilter, setOutcomeFilter] = useState<"ALL" | VisitOutcome>("ALL");
+  const [distributorFilter, setDistributorFilter] = useState<string>("ALL");
   const today = useMemo(() => todayLocalDate(), []);
+
+  const ordersByVisitId = useMemo(() => {
+    const map = new Map<string, DemoState["orders"][number]>();
+    for (const o of demoState.orders) {
+      if (o.visitId) map.set(o.visitId, o);
+    }
+    return map;
+  }, [demoState.orders]);
+
+  const distributorOptions = useMemo(() => {
+    const values = new Set<string>();
+    for (const v of demoState.visits) {
+      if (v.distributorName?.trim()) values.add(v.distributorName.trim());
+    }
+    for (const d of demoState.distributors) {
+      if (d.name.trim()) values.add(d.name.trim());
+    }
+    return Array.from(values).sort((a, b) => a.localeCompare(b));
+  }, [demoState.distributors, demoState.visits]);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return demoState.visits.filter((v) => {
       if (outcomeFilter !== "ALL" && v.outcome !== outcomeFilter) return false;
+      if (
+        distributorFilter !== "ALL" &&
+        (v.distributorName ?? "").trim().toLowerCase() !== distributorFilter.toLowerCase()
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         v.outletName.toLowerCase().includes(q) ||
         v.contactName.toLowerCase().includes(q) ||
-        v.userName.toLowerCase().includes(q)
+        v.userName.toLowerCase().includes(q) ||
+        (v.licenseNumber ?? "").toLowerCase().includes(q) ||
+        (v.distributorName ?? "").toLowerCase().includes(q)
       );
     });
-  }, [demoState.visits, outcomeFilter, query]);
+  }, [demoState.visits, distributorFilter, outcomeFilter, query]);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = useMemo(
     () => rows.find((r) => r.id === selectedId) ?? rows[0] ?? null,
     [rows, selectedId],
   );
+  const selectedOrder = selected ? (ordersByVisitId.get(selected.id) ?? null) : null;
 
   const todayCount = demoState.visits.filter((v) => v.visitedAt.startsWith(today)).length;
-  const withNotesCount = demoState.visits.filter((v) => v.notes.trim().length > 0).length;
+  const withPhotoCount = demoState.visits.filter((v) => Boolean(v.proofPhotoDataUrl)).length;
+  const withOrderCount = demoState.visits.filter((v) => ordersByVisitId.has(v.id)).length;
+  const uniqueClinicsCount = useMemo(
+    () => new Set(demoState.visits.map((v) => v.outletName.trim().toLowerCase())).size,
+    [demoState.visits],
+  );
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardContent className="p-5">
-            <p className="text-xs font-medium text-[#53697D]">Submitted visits</p>
-            <p className="mt-1 font-[family-name:var(--font-manrope)] text-3xl font-bold text-[#142E43] tabular-nums">
+            <p className="text-xs font-medium text-[#53697D]">Total visits</p>
+            <p className="mt-1.5 font-[family-name:var(--font-manrope)] text-3xl font-bold text-[#142E43] tabular-nums">
               {demoState.visits.length}
             </p>
-            <p className="mt-1 text-xs text-[#53697D]">Total logged clinic visits</p>
+            <p className="mt-1 text-xs text-[#53697D]">{todayCount} recorded today</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-5">
-            <p className="text-xs font-medium text-[#53697D]">Today</p>
-            <p className="mt-1 font-[family-name:var(--font-manrope)] text-3xl font-bold text-[#279B70] tabular-nums">
-              {todayCount}
+            <p className="text-xs font-medium text-[#53697D]">Photo proof</p>
+            <p className="mt-1.5 font-[family-name:var(--font-manrope)] text-3xl font-bold text-[#279B70] tabular-nums">
+              {withPhotoCount}
             </p>
-            <p className="mt-1 text-xs text-[#53697D]">Recorded on {today}</p>
+            <p className="mt-1 text-xs text-[#53697D]">Visits with store photo attached</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-5">
-            <p className="text-xs font-medium text-[#53697D]">With notes</p>
-            <p className="mt-1 font-[family-name:var(--font-manrope)] text-3xl font-bold text-[#142E43] tabular-nums">
-              {withNotesCount}
+            <p className="text-xs font-medium text-[#53697D]">With linked order</p>
+            <p className="mt-1.5 font-[family-name:var(--font-manrope)] text-3xl font-bold text-[#142E43] tabular-nums">
+              {withOrderCount}
             </p>
-            <p className="mt-1 text-xs text-[#53697D]">Visits containing field notes</p>
+            <p className="mt-1 text-xs text-[#53697D]">Converted to medicine order</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-5">
+            <p className="text-xs font-medium text-[#53697D]">Unique clinics</p>
+            <p className="mt-1.5 font-[family-name:var(--font-manrope)] text-3xl font-bold text-[#142E43] tabular-nums">
+              {uniqueClinicsCount}
+            </p>
+            <p className="mt-1 text-xs text-[#53697D]">Distinct outlets visited</p>
           </CardContent>
         </Card>
       </div>
 
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 p-4 sm:p-5">
-          <div className="min-w-[220px] flex-1 space-y-1">
-            <Label className="text-[11px] font-semibold tracking-wider text-[#53697D] uppercase">
-              Search clinic
-            </Label>
+          <div className="min-w-[220px] flex-1 space-y-1.5">
+            <Label className="text-xs font-semibold text-[#142E43]">Search clinic visit</Label>
             <div className="relative">
               <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-[#53697D]" />
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Clinic, doctor/contact or employee..."
+                placeholder="Store/clinic, doctor, license no. or rep..."
                 className="pl-9"
               />
             </div>
           </div>
-          <div className="space-y-1">
-            <Label className="text-[11px] font-semibold tracking-wider text-[#53697D] uppercase">
-              Outcome
-            </Label>
+          <div className="min-w-[175px] space-y-1.5">
+            <Label className="text-xs font-semibold text-[#142E43]">Distributor</Label>
+            <Select value={distributorFilter} onValueChange={setDistributorFilter}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="All distributors" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All distributors</SelectItem>
+                {distributorOptions.map((d) => (
+                  <SelectItem key={d} value={d}>
+                    {d}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="min-w-[175px] space-y-1.5">
+            <Label className="text-xs font-semibold text-[#142E43]">Outcome</Label>
             <Select
               value={outcomeFilter}
               onValueChange={(value) => setOutcomeFilter(value as "ALL" | VisitOutcome)}
             >
-              <SelectTrigger className="w-[190px]">
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="All outcomes" />
               </SelectTrigger>
               <SelectContent>
@@ -360,26 +424,30 @@ export function AdminVisitsSection({ demoState }: { demoState: DemoState }) {
         </CardContent>
       </Card>
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
+      <div className="grid gap-5 lg:grid-cols-[1fr_380px]">
         <Card className="overflow-hidden">
           <CardHeader className="border-b border-[#DFE7EF] pb-3.5">
             <CardTitle className="text-base">Clinic visit records</CardTitle>
             <CardDescription className="text-xs">
-              Click any visit row to inspect contact details and notes.
+              Showing {rows.length} of {demoState.visits.length} visits · click any row to inspect
+              license, order, and photo proof.
             </CardDescription>
           </CardHeader>
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-[#F7F9FC]">
-                <TableHead>Clinic / Doctor</TableHead>
-                <TableHead>Employee</TableHead>
-                <TableHead>Recorded</TableHead>
-                <TableHead>Outcome</TableHead>
+                <TableHead>Store / Clinic</TableHead>
+                <TableHead>Doctor / Contact</TableHead>
+                <TableHead>License No.</TableHead>
+                <TableHead>Linked Order</TableHead>
+                <TableHead>Status</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {rows.map((v) => {
                 const isSelected = selected?.id === v.id;
+                const linkedOrder = ordersByVisitId.get(v.id);
+                const hasPhoto = Boolean(v.proofPhotoDataUrl);
                 return (
                   <TableRow
                     key={v.id}
@@ -389,21 +457,49 @@ export function AdminVisitsSection({ demoState }: { demoState: DemoState }) {
                   >
                     <TableCell>
                       <p className="font-semibold text-[#142E43]">{v.outletName}</p>
-                      <p className="text-xs text-[#53697D]">{v.contactName}</p>
+                      <p className="text-[11px] text-[#53697D] tabular-nums">
+                        {v.userName} · {formatDateTime(v.visitedAt)}
+                      </p>
                     </TableCell>
-                    <TableCell className="text-[#53697D]">{v.userName}</TableCell>
-                    <TableCell className="text-[#53697D] tabular-nums">
-                      {formatDateTime(v.visitedAt)}
+                    <TableCell className="text-[#53697D]">{v.contactName}</TableCell>
+                    <TableCell className="font-mono text-xs text-[#142E43]">
+                      {v.licenseNumber || "—"}
                     </TableCell>
                     <TableCell>
-                      <Badge variant="success">{v.outcome}</Badge>
+                      {linkedOrder ? (
+                        <div>
+                          <p className="text-xs font-semibold text-[#142E43] tabular-nums">
+                            {linkedOrder.orderNumber}
+                          </p>
+                          <p className="text-[11px] text-[#53697D] tabular-nums">
+                            {formatInr(linkedOrder.totalAmount)}
+                          </p>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-[#53697D]">Visit only</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={
+                            hasPhoto
+                              ? "inline-flex items-center gap-1 rounded-full border border-[#BEE5D6] bg-[#E9F7F1] px-2 py-0.5 text-[10px] font-semibold text-[#1E7E5A]"
+                              : "inline-flex items-center gap-1 rounded-full border border-[#F7D7B5] bg-[#FEF3E7] px-2 py-0.5 text-[10px] font-semibold text-[#B86214]"
+                          }
+                        >
+                          <Camera className="h-3 w-3" aria-hidden="true" />
+                          {hasPhoto ? "Photo" : "No photo"}
+                        </span>
+                        <StatusBadge status={v.syncStatus} />
+                      </div>
                     </TableCell>
                   </TableRow>
                 );
               })}
               {rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={4} className="py-10 text-center text-sm text-[#53697D]">
+                  <TableCell colSpan={5} className="py-10 text-center text-sm text-[#53697D]">
                     No visits match your filters.
                   </TableCell>
                 </TableRow>
@@ -425,31 +521,117 @@ export function AdminVisitsSection({ demoState }: { demoState: DemoState }) {
             {selected ? (
               <>
                 <div className="divide-y divide-[#DFE7EF]">
-                  <div className="flex justify-between py-2 first:pt-0">
-                    <span className="text-[#53697D]">Contact</span>
-                    <span className="font-semibold text-[#142E43]">{selected.contactName}</span>
+                  <div className="flex justify-between gap-2 py-2 first:pt-0">
+                    <span className="text-[#53697D]">Doctor / Contact</span>
+                    <span className="text-right font-semibold text-[#142E43]">
+                      {selected.contactName}
+                    </span>
                   </div>
-                  <div className="flex justify-between py-2">
+                  <div className="flex justify-between gap-2 py-2">
+                    <span className="text-[#53697D]">License number</span>
+                    <span className="font-mono font-semibold text-[#142E43]">
+                      {selected.licenseNumber || "Not provided"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 py-2">
+                    <span className="text-[#53697D]">Distributor</span>
+                    <span className="text-right font-semibold text-[#142E43]">
+                      {selected.distributorName || selectedOrder?.distributorName || "Unassigned"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 py-2">
                     <span className="text-[#53697D]">Phone</span>
                     <span className="font-medium text-[#142E43] tabular-nums">
                       {selected.phone || "Not provided"}
                     </span>
                   </div>
-                  <div className="flex justify-between py-2">
+                  <div className="flex justify-between gap-2 py-2">
                     <span className="text-[#53697D]">Employee</span>
                     <span className="font-medium text-[#142E43]">{selected.userName}</span>
                   </div>
-                  <div className="flex justify-between py-2">
-                    <span className="text-[#53697D]">Location mode</span>
-                    <span className="font-medium text-[#142E43]">{selected.locationMode}</span>
+                  <div className="flex justify-between gap-2 py-2">
+                    <span className="text-[#53697D]">Location</span>
+                    <span className="text-right font-medium text-[#142E43] tabular-nums">
+                      {typeof selected.lat === "number" && typeof selected.lng === "number"
+                        ? `${selected.lat.toFixed(4)}, ${selected.lng.toFixed(4)}`
+                        : selected.locationMode}
+                    </span>
                   </div>
-                  <div className="flex justify-between py-2 last:pb-0">
+                  <div className="flex justify-between gap-2 py-2 last:pb-0">
                     <span className="text-[#53697D]">Sync</span>
                     <StatusBadge status={selected.syncStatus} />
                   </div>
                 </div>
+
+                {/* Photo Proof preview */}
+                <div className="space-y-2">
+                  <p className="font-semibold text-[#142E43]">Photo proof</p>
+                  {selected.proofPhotoDataUrl ? (
+                    <div className="overflow-hidden rounded-[12px] border border-[#DFE7EF] bg-[#F7F9FC]">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={selected.proofPhotoDataUrl}
+                        alt={`Visit proof at ${selected.outletName}`}
+                        className="h-44 w-full object-cover"
+                      />
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2.5 rounded-[12px] border border-dashed border-[#CBD5E1] bg-[#F7F9FC] px-3.5 py-4 text-[#53697D]">
+                      <ImageOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>No photo attached for this visit.</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Linked Order details */}
+                {selectedOrder && (
+                  <div className="space-y-2 rounded-[12px] border border-[#DFE7EF] bg-[#F7F9FC] p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-[#142E43] tabular-nums">
+                          {selectedOrder.orderNumber}
+                        </p>
+                        <p className="text-[11px] text-[#53697D]">
+                          {selectedOrder.distributorName || "Distributor"}
+                        </p>
+                      </div>
+                      <StatusBadge status={selectedOrder.status} />
+                    </div>
+                    <div className="overflow-hidden rounded-[8px] border border-[#DFE7EF] bg-white">
+                      <table className="w-full text-[11px]">
+                        <thead className="border-b border-[#DFE7EF] bg-[#F7F9FC] text-left text-[#53697D]">
+                          <tr>
+                            <th className="px-2 py-1.5 font-semibold">Medicine</th>
+                            <th className="px-2 py-1.5 text-right font-semibold">Qty</th>
+                            <th className="px-2 py-1.5 text-right font-semibold">Total</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#DFE7EF]">
+                          {selectedOrder.lines.map((line, idx) => (
+                            <tr key={`${selectedOrder.id}-${line.productId}-${idx}`}>
+                              <td className="px-2 py-1.5 font-medium text-[#142E43]">
+                                {line.productName}
+                              </td>
+                              <td className="px-2 py-1.5 text-right tabular-nums">
+                                {line.quantity}
+                              </td>
+                              <td className="px-2 py-1.5 text-right font-semibold tabular-nums">
+                                {formatInr(line.lineTotal)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="flex items-center justify-between pt-1 text-xs font-semibold text-[#142E43]">
+                      <span>Order total</span>
+                      <span className="tabular-nums">{formatInr(selectedOrder.totalAmount)}</span>
+                    </div>
+                  </div>
+                )}
+
                 <div className="rounded-[12px] border border-[#BEE5D6] bg-[#E9F7F1] p-3.5">
-                  <p className="font-semibold text-[#1E7E5A]">Visit notes</p>
+                  <p className="font-semibold text-[#1E7E5A]">Visit notes · {selected.outcome}</p>
                   <p className="mt-1 leading-relaxed text-[#142E43]">
                     {selected.notes || "No field notes added for this visit."}
                   </p>
@@ -765,7 +947,13 @@ interface AdminTeamSectionProps {
   onAddTeamMember: (e: React.FormEvent) => Promise<boolean>;
   onChangeUserRole: (userId: string, role: "employee" | "admin" | "manager") => Promise<void>;
   onToggleUserStatus: (userId: string, current: "Active" | "Inactive") => Promise<void>;
+  onUpdateUserDistributors?: (
+    userId: string,
+    assignedDistributors: string[],
+  ) => Promise<{ ok: true } | { ok: false; message: string }>;
   onViewLocation: (userId: string) => void;
+  newAssignedDistributors?: string[];
+  onNewAssignedDistributorsChange?: (v: string[]) => void;
 }
 
 const DEFAULT_DISTRIBUTORS = [
@@ -826,13 +1014,18 @@ export function AdminTeamSection({
   onAddTeamMember,
   onChangeUserRole,
   onToggleUserStatus,
+  onUpdateUserDistributors,
   onViewLocation,
+  newAssignedDistributors,
+  onNewAssignedDistributorsChange,
 }: AdminTeamSectionProps) {
   const [query, setQuery] = useState("");
   const [territoryFilter, setTerritoryFilter] = useState<string>("ALL");
   const [dutyFilter, setDutyFilter] = useState<"ALL" | "on_duty" | "off_duty" | "inactive">("ALL");
   const [showAddModal, setShowAddModal] = useState(false);
   const [detailUserId, setDetailUserId] = useState<string | null>(null);
+  const [editingDistributors, setEditingDistributors] = useState<string[] | null>(null);
+  const [savingDistributors, setSavingDistributors] = useState(false);
   const today = useMemo(() => todayLocalDate(), []);
 
   // Brivet admins are not employees and must not appear in the Employee directory or KPIs.
@@ -844,11 +1037,37 @@ export function AdminTeamSection({
   const distributorOptions = useMemo(() => {
     const fromDirectory = demoState.distributors.map((d) => d.name.trim()).filter(Boolean);
     const existing = employeeUsers
-      .map((u) => u.assignedDistributor?.trim())
-      .filter((v): v is string => Boolean(v));
+      .flatMap((u) => [u.assignedDistributor ?? "", ...(u.assignedDistributors ?? [])])
+      .map((v) => v.trim())
+      .filter(Boolean);
     const combined = Array.from(new Set([...fromDirectory, ...existing]));
     return combined.length > 0 ? combined : DEFAULT_DISTRIBUTORS;
   }, [demoState.distributors, employeeUsers]);
+
+  const selectedAddDistributors = useMemo(() => {
+    if (newAssignedDistributors) return newAssignedDistributors;
+    return newDistributor ? [newDistributor] : [];
+  }, [newAssignedDistributors, newDistributor]);
+
+  const toggleAddDistributor = (dist: string) => {
+    const next = selectedAddDistributors.includes(dist)
+      ? selectedAddDistributors.filter((d) => d !== dist)
+      : [...selectedAddDistributors, dist];
+    if (onNewAssignedDistributorsChange) {
+      onNewAssignedDistributorsChange(next);
+    }
+    onNewDistributorChange(next[0] ?? "");
+  };
+
+  const getUserDistributors = (user: DemoState["users"][number]): string[] => {
+    const list = [
+      ...(user.assignedDistributors ?? []),
+      ...(user.assignedDistributor ? [user.assignedDistributor] : []),
+    ]
+      .map((v) => v.trim())
+      .filter(Boolean);
+    return Array.from(new Set(list));
+  };
 
   const territoryOptions = useMemo(() => {
     const values = employeeUsers.map((u) => u.territoryLabel.trim()).filter(Boolean);
@@ -1115,27 +1334,33 @@ export function AdminTeamSection({
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="modal-emp-dist" className="text-xs font-semibold text-[#142E43]">
-                  Assigned distributor
+                <Label className="text-xs font-semibold text-[#142E43]">
+                  Assigned distributors
                 </Label>
-                <Select
-                  value={newDistributor || "__none__"}
-                  onValueChange={(value) =>
-                    onNewDistributorChange(value === "__none__" ? "" : value)
-                  }
-                >
-                  <SelectTrigger id="modal-emp-dist" className="h-11 rounded-[12px]">
-                    <SelectValue placeholder="Select distributor" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">Unassigned</SelectItem>
-                    {distributorOptions.map((dist) => (
-                      <SelectItem key={dist} value={dist}>
+                <div className="flex flex-wrap gap-1.5 rounded-[12px] border border-[#DFE7EF] bg-[#F7F9FC] p-2.5">
+                  {distributorOptions.map((dist) => {
+                    const checked = selectedAddDistributors.includes(dist);
+                    return (
+                      <button
+                        key={dist}
+                        type="button"
+                        aria-pressed={checked}
+                        onClick={() => toggleAddDistributor(dist)}
+                        className={
+                          checked
+                            ? "inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-full border border-[#142E43] bg-[#142E43] px-3 py-1 text-[11px] font-semibold text-white transition-colors"
+                            : "inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-full border border-[#DFE7EF] bg-white px-3 py-1 text-[11px] font-medium text-[#53697D] transition-colors hover:border-[#142E43]/40 hover:text-[#142E43]"
+                        }
+                      >
+                        {checked && <Check className="h-3 w-3" aria-hidden="true" />}
                         {dist}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-[#53697D]">
+                  Employees can only place clinic-visit orders with assigned distributors.
+                </p>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
@@ -1366,11 +1591,93 @@ export function AdminTeamSection({
                 <span className="text-[#53697D]">Territory</span>
                 <span className="font-semibold text-[#142E43]">{detailUser.territoryLabel}</span>
               </div>
-              <div className="flex items-center justify-between gap-2 py-2.5">
-                <span className="text-[#53697D]">Assigned distributor</span>
-                <span className="truncate text-right font-semibold text-[#142E43]">
-                  {detailUser.assignedDistributor || "Unassigned"}
-                </span>
+              <div className="space-y-2 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#53697D]">Assigned distributors</span>
+                  {onUpdateUserDistributors && editingDistributors === null && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingDistributors(getUserDistributors(detailUser))}
+                      className="cursor-pointer text-[11px] font-semibold text-[#142E43] underline-offset-2 hover:text-[#F28C28] hover:underline"
+                    >
+                      Edit
+                    </button>
+                  )}
+                </div>
+                {editingDistributors !== null ? (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-1.5 rounded-[10px] border border-[#DFE7EF] bg-[#F7F9FC] p-2">
+                      {distributorOptions.map((dist) => {
+                        const checked = editingDistributors.includes(dist);
+                        return (
+                          <button
+                            key={dist}
+                            type="button"
+                            aria-pressed={checked}
+                            onClick={() =>
+                              setEditingDistributors((prev) =>
+                                prev
+                                  ? prev.includes(dist)
+                                    ? prev.filter((d) => d !== dist)
+                                    : [...prev, dist]
+                                  : [dist],
+                              )
+                            }
+                            className={
+                              checked
+                                ? "inline-flex min-h-[30px] cursor-pointer items-center gap-1 rounded-full border border-[#142E43] bg-[#142E43] px-2.5 py-0.5 text-[11px] font-semibold text-white"
+                                : "inline-flex min-h-[30px] cursor-pointer items-center gap-1 rounded-full border border-[#DFE7EF] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#53697D]"
+                            }
+                          >
+                            {checked && <Check className="h-3 w-3" aria-hidden="true" />}
+                            {dist}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex justify-end gap-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2.5 text-[11px]"
+                        onClick={() => setEditingDistributors(null)}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={savingDistributors}
+                        className="h-7 px-2.5 text-[11px]"
+                        onClick={() => {
+                          if (!onUpdateUserDistributors) return;
+                          setSavingDistributors(true);
+                          void onUpdateUserDistributors(detailUser.id, editingDistributors).then(
+                            (res) => {
+                              setSavingDistributors(false);
+                              if (res.ok) setEditingDistributors(null);
+                            },
+                          );
+                        }}
+                      >
+                        {savingDistributors ? "Saving..." : "Save"}
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {getUserDistributors(detailUser).length > 0 ? (
+                      getUserDistributors(detailUser).map((dist) => (
+                        <Badge key={dist} variant="secondary" className="text-[11px]">
+                          {dist}
+                        </Badge>
+                      ))
+                    ) : (
+                      <span className="font-semibold text-[#B86214]">Unassigned</span>
+                    )}
+                  </div>
+                )}
               </div>
               <div className="flex items-center justify-between py-2.5">
                 <span className="text-[#53697D]">Phone</span>

@@ -7,13 +7,21 @@ import { AdminTeamSection } from "@/components/admin/admin-sections";
 
 export default function AdminEmployeesPage() {
   const router = useRouter();
-  const { session, demoState, addTeamMember, changeUserRole, toggleUserStatus } = useAdminContext();
+  const {
+    session,
+    demoState,
+    addTeamMember,
+    changeUserRole,
+    toggleUserStatus,
+    updateUserDistributors,
+  } = useAdminContext();
 
   const [newName, setNewName] = useState("");
   const [newEmployeeCode, setNewEmployeeCode] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [newDistributor, setNewDistributor] = useState("");
+  const [newAssignedDistributors, setNewAssignedDistributors] = useState<string[]>([]);
   const [newPassword, setNewPassword] = useState("");
   const [newRole, setNewRole] = useState<"employee" | "admin" | "manager">("employee");
   const [newTerritory, setNewTerritory] = useState("");
@@ -46,6 +54,7 @@ export default function AdminEmployeesPage() {
         return false;
       }
     }
+    const primaryDistributor = newAssignedDistributors[0] ?? newDistributor.trim();
     const res = await addTeamMember({
       name: newName.trim(),
       email: newEmail.trim(),
@@ -53,7 +62,10 @@ export default function AdminEmployeesPage() {
       territoryLabel: newTerritory.trim() || "Assigned Zone",
       ...(trimmedCode ? { employeeCode: trimmedCode } : {}),
       ...(newPhone.trim() ? { phone: newPhone.trim() } : {}),
-      ...(newDistributor.trim() ? { assignedDistributor: newDistributor.trim() } : {}),
+      ...(primaryDistributor ? { assignedDistributor: primaryDistributor } : {}),
+      ...(newAssignedDistributors.length > 0
+        ? { assignedDistributors: newAssignedDistributors }
+        : {}),
       ...(newPassword ? { password: newPassword } : {}),
     });
     if (!res.ok) {
@@ -65,6 +77,7 @@ export default function AdminEmployeesPage() {
     setNewEmail("");
     setNewPhone("");
     setNewDistributor("");
+    setNewAssignedDistributors([]);
     setNewPassword("");
     setNewRole("employee");
     setNewTerritory("");
@@ -80,6 +93,7 @@ export default function AdminEmployeesPage() {
       newEmail={newEmail}
       newPhone={newPhone}
       newDistributor={newDistributor}
+      newAssignedDistributors={newAssignedDistributors}
       newPassword={newPassword}
       newRole={newRole}
       newTerritory={newTerritory}
@@ -89,12 +103,14 @@ export default function AdminEmployeesPage() {
       onNewEmailChange={setNewEmail}
       onNewPhoneChange={setNewPhone}
       onNewDistributorChange={setNewDistributor}
+      onNewAssignedDistributorsChange={setNewAssignedDistributors}
       onNewPasswordChange={setNewPassword}
       onNewRoleChange={setNewRole}
       onNewTerritoryChange={setNewTerritory}
       onAddTeamMember={handleAddTeamMember}
       onChangeUserRole={changeUserRole}
       onToggleUserStatus={toggleUserStatus}
+      onUpdateUserDistributors={updateUserDistributors}
       onViewLocation={(userId) => router.push(`/admin/gps?employee=${encodeURIComponent(userId)}`)}
     />
   );
