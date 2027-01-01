@@ -4,6 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { useRouter } from "next/navigation";
 import { getStoredSession, logoutSession, type AuthSession } from "@/lib/auth";
 import {
+  approveOrder as approveOrderApi,
+  createProduct as createProductApi,
   downloadReportCsv,
   fetchDemoBootstrap,
   patchDistributorWhatsappStatus,
@@ -13,6 +15,8 @@ import {
   patchTeamMemberStatus,
   postDistributor,
   postTeamMember,
+  updateProduct as updateProductApi,
+  type ApproveOrderResult,
   type DemoState,
 } from "@/lib/demo-api";
 
@@ -37,6 +41,16 @@ export interface DistributorPayload {
   whatsappStatus: "Verified" | "Pending";
 }
 
+export interface ProductPayload {
+  name: string;
+  sku?: string;
+  unit: string;
+  unitPrice: number;
+  strength?: string;
+  category?: string;
+  isActive?: boolean;
+}
+
 interface AdminContextValue {
   session: AuthSession | null;
   demoState: DemoState | null;
@@ -46,6 +60,9 @@ interface AdminContextValue {
   showToast: (text: string, kind?: "ok" | "warn" | "err") => void;
   reload: () => Promise<void>;
   reviewOrder: (orderId: string, status: "Approved" | "Rejected") => Promise<void>;
+  approveOrder: (
+    orderId: string,
+  ) => Promise<{ ok: true; data: ApproveOrderResult } | { ok: false; message: string }>;
   addTeamMember: (
     payload: TeamMemberPayload,
   ) => Promise<{ ok: true } | { ok: false; message: string }>;
@@ -62,6 +79,11 @@ interface AdminContextValue {
     distributorId: string,
     current: "Verified" | "Pending",
   ) => Promise<void>;
+  addProduct: (payload: ProductPayload) => Promise<{ ok: true } | { ok: false; message: string }>;
+  editProduct: (
+    productId: string,
+    payload: Partial<ProductPayload>,
+  ) => Promise<{ ok: true } | { ok: false; message: string }>;
   downloadReport: (type: "attendance" | "visits" | "orders" | "locations") => void;
   logout: () => Promise<void>;
 }
@@ -122,6 +144,34 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       }
       await reload();
       showToast(`${res.data.orderNumber} marked ${status}.`, "ok");
+    },
+    [reload, showToast],
+  );
+
+  const approveOrder = useCallback(
+    async (
+      orderId: string,
+    ): Promise<{ ok: true; data: ApproveOrderResult } | { ok: false; message: string }> => {
+      const res = await approveOrderApi(orderId);
+      if (!res.ok) {
+        showToast(res.message, "err");
+        return { ok: false, message: res.message };
+      }
+      await reload();
+      const waStatus = res.data.whatsappResult?.status ?? res.data.order.whatsappStatus;
+      if (waStatus === "sent") {
+        showToast(`${res.data.order.orderNumber} approved and WhatsApp sent.`, "ok");
+      } else if (waStatus === "not_configured") {
+        showToast(
+          `${res.data.order.orderNumber} approved. WhatsApp API not configured yet.`,
+          "warn",
+        );
+      } else if (waStatus === "failed") {
+        showToast(`${res.data.order.orderNumber} approved, but WhatsApp send failed.`, "warn");
+      } else {
+        showToast(`${res.data.order.orderNumber} approved.`, "ok");
+      }
+      return { ok: true, data: res.data };
     },
     [reload, showToast],
   );
@@ -207,6 +257,31 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     [reload, showToast],
   );
 
+  const addProduct = useCallback(
+    async (payload: ProductPayload): Promise<{ ok: true } | { ok: false; message: string }> => {
+      const res = await createProductApi(payload);
+      if (!res.ok) return { ok: false, message: res.message };
+      await reload();
+      showToast(`Added medicine ${res.data.name}.`, "ok");
+      return { ok: true };
+    },
+    [reload, showToast],
+  );
+
+  const editProduct = useCallback(
+    async (
+      productId: string,
+      payload: Partial<ProductPayload>,
+    ): Promise<{ ok: true } | { ok: false; message: string }> => {
+      const res = await updateProductApi(productId, payload);
+      if (!res.ok) return { ok: false, message: res.message };
+      await reload();
+      showToast(`Updated ${res.data.name}.`, "ok");
+      return { ok: true };
+    },
+    [reload, showToast],
+  );
+
   const downloadReport = useCallback(
     (type: "attendance" | "visits" | "orders" | "locations") => {
       void downloadReportCsv(type).then((res) => {
@@ -234,12 +309,15 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         showToast,
         reload,
         reviewOrder,
+        approveOrder,
         addTeamMember,
         toggleUserStatus,
         changeUserRole,
         updateUserDistributors,
         addDistributor,
         toggleDistributorWhatsapp,
+        addProduct,
+        editProduct,
         downloadReport,
         logout,
       }}

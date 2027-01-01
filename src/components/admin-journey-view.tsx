@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { BrivetSpinner } from "@/components/ui/loader";
 import {
   Select,
   SelectContent,
@@ -145,6 +146,7 @@ export function AdminJourneyView({
   const [showRouteTimeline, setShowRouteTimeline] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [timelineLoading, setTimelineLoading] = useState(false);
   const [timelineError, setTimelineError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -159,33 +161,39 @@ export function AdminJourneyView({
     }
   }, [employees, selectedUserId]);
 
-  const loadTimeline = useCallback(async () => {
-    if (!selectedUserId) return;
-    const res = await fetchLocationTimeline(selectedUserId, selectedDate);
-    if (!res.ok) {
-      setTimelineError(res.message);
-      return;
-    }
-    setTimelineError(null);
-    setTimelineData(res.data);
-  }, [selectedUserId, selectedDate]);
+  const loadTimeline = useCallback(
+    async (showSpinner = false) => {
+      if (!selectedUserId) return;
+      if (showSpinner) setTimelineLoading(true);
+      const res = await fetchLocationTimeline(selectedUserId, selectedDate);
+      if (!res.ok) {
+        setTimelineError(res.message);
+        if (showSpinner) setTimelineLoading(false);
+        return;
+      }
+      setTimelineError(null);
+      setTimelineData(res.data);
+      if (showSpinner) setTimelineLoading(false);
+    },
+    [selectedUserId, selectedDate],
+  );
 
   useEffect(() => {
     setSelectedSegmentId(null);
-    void loadTimeline();
+    void loadTimeline(true);
   }, [loadTimeline]);
 
   useEffect(() => {
     if (!autoRefresh) return;
     const timer = setInterval(() => {
-      void loadTimeline();
+      void loadTimeline(false);
     }, 5_000);
     return () => clearInterval(timer);
   }, [autoRefresh, loadTimeline]);
 
   const handleManualRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([loadTimeline(), onRefresh()]);
+    await Promise.all([loadTimeline(true), onRefresh()]);
     setRefreshing(false);
   };
 
@@ -384,6 +392,12 @@ export function AdminJourneyView({
               </CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {timelineLoading && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DFE7EF] bg-[#F7F9FC] px-2.5 py-1 text-[11px] font-semibold text-[#53697D]">
+                  <BrivetSpinner size="sm" variant="orange" label="Loading route" />
+                  Updating...
+                </span>
+              )}
               {filteredOutCount > 0 && (
                 <span className="inline-flex items-center rounded-full border border-[#F5D3A8] bg-[#FEF3E7] px-2.5 py-1 text-[11px] font-semibold text-[#B86214] tabular-nums">
                   {filteredOutCount} spike{filteredOutCount === 1 ? "" : "s"} filtered
@@ -409,7 +423,9 @@ export function AdminJourneyView({
               )}
             </div>
           </CardHeader>
-          <CardContent className="space-y-3 p-5 pt-0">
+          <CardContent
+            className={`space-y-3 p-5 pt-0 transition-opacity ${timelineLoading ? "opacity-60" : "opacity-100"}`}
+          >
             {points.length === 0 ? (
               <div className="flex h-[380px] flex-col items-center justify-center rounded-[12px] border border-dashed border-[#D5E0EA] bg-[#F7F9FC] px-4 text-center text-xs text-[#53697D]">
                 <MapPin className="mb-2 h-6 w-6 text-[#53697D]" aria-hidden="true" />

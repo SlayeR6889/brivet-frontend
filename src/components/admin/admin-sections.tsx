@@ -1,15 +1,26 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import {
+  AlertTriangle,
+  ArrowLeft,
   Camera,
   Check,
+  CheckCircle2,
   ChevronRight,
   Download,
+  ExternalLink,
   ImageOff,
+  MessageCircle,
+  PackageCheck,
+  Pencil,
+  Pill,
+  Plus,
   Search,
   ShieldCheck,
   X,
+  ZoomIn,
 } from "lucide-react";
 import {
   formatDateTime,
@@ -25,6 +36,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { BrivetSpinner } from "@/components/ui/loader";
 import {
   Select,
   SelectContent,
@@ -40,7 +52,117 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { DemoState, VisitOutcome } from "@/lib/demo-api";
+import type {
+  ApproveOrderResult,
+  ApproveOrderWhatsappResult,
+  DemoProduct,
+  DemoState,
+  OrderWhatsappStatus,
+  VisitOutcome,
+} from "@/lib/demo-api";
+
+/* ================= SHARED HELPERS ================= */
+interface PhotoLightboxData {
+  imageUrl: string;
+  title: string;
+  visitCode?: string;
+  licenseNumber?: string;
+}
+
+function PhotoProofLightbox({ data, onClose }: { data: PhotoLightboxData; onClose: () => void }) {
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Photo proof for ${data.title}`}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#142E43]/75 p-4 backdrop-blur-[2px]"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl overflow-hidden rounded-[20px] border border-[#DFE7EF] bg-white shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-[#DFE7EF] px-5 py-4">
+          <div className="min-w-0">
+            <h3 className="truncate font-[family-name:var(--font-manrope)] text-base font-bold text-[#142E43]">
+              {data.title}
+            </h3>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#53697D]">
+              {data.visitCode && (
+                <span className="rounded-md bg-[#EEF3F8] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#142E43]">
+                  {data.visitCode}
+                </span>
+              )}
+              {data.licenseNumber && (
+                <span className="font-mono text-[11px]">Lic: {data.licenseNumber}</span>
+              )}
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onClose}
+            aria-label="Close photo preview"
+            className="h-9 w-9 shrink-0 rounded-full text-[#53697D] hover:bg-[#EEF3F8] hover:text-[#142E43]"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        </div>
+        <div className="bg-[#F7F9FC] p-4">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={data.imageUrl}
+            alt={`Visit photo proof for ${data.title}`}
+            className="mx-auto max-h-[72vh] w-auto rounded-[12px] border border-[#DFE7EF] object-contain"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WhatsappStatusPill({ status }: { status?: OrderWhatsappStatus }) {
+  const safe = status ?? "not_sent";
+  if (safe === "sent") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-[#BEE5D6] bg-[#E9F7F1] px-2 py-0.5 text-[10px] font-semibold text-[#1E7E5A]">
+        <MessageCircle className="h-2.5 w-2.5" aria-hidden="true" />
+        WA Sent
+      </span>
+    );
+  }
+  if (safe === "not_configured") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-[#F5D3A8] bg-[#FEF3E7] px-2 py-0.5 text-[10px] font-semibold text-[#B86214]">
+        <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
+        WA Not configured
+      </span>
+    );
+  }
+  if (safe === "failed") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-[#F7CFCF] bg-[#FEEFEF] px-2 py-0.5 text-[10px] font-semibold text-[#C03535]">
+        <X className="h-2.5 w-2.5" aria-hidden="true" />
+        WA Failed
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-[#DFE7EF] bg-[#EEF3F8] px-2 py-0.5 text-[10px] font-semibold text-[#53697D]">
+      <MessageCircle className="h-2.5 w-2.5" aria-hidden="true" />
+      WA Pending
+    </span>
+  );
+}
+
+function buildFallbackWaLink(phone: string | null | undefined, text: string): string | null {
+  if (!phone) return null;
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length < 10) return null;
+  const normalized = digits.length === 10 ? `91${digits}` : digits;
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(text)}`;
+}
 
 /* ================= HISTORY / ATTENDANCE (Master-Detail) ================= */
 export function AdminAttendanceSection({ demoState }: { demoState: DemoState }) {
@@ -275,6 +397,7 @@ export function AdminVisitsSection({ demoState }: { demoState: DemoState }) {
   const [query, setQuery] = useState("");
   const [outcomeFilter, setOutcomeFilter] = useState<"ALL" | VisitOutcome>("ALL");
   const [distributorFilter, setDistributorFilter] = useState<string>("ALL");
+  const [lightboxData, setLightboxData] = useState<PhotoLightboxData | null>(null);
   const today = useMemo(() => todayLocalDate(), []);
 
   const ordersByVisitId = useMemo(() => {
@@ -311,6 +434,7 @@ export function AdminVisitsSection({ demoState }: { demoState: DemoState }) {
         v.outletName.toLowerCase().includes(q) ||
         v.contactName.toLowerCase().includes(q) ||
         v.userName.toLowerCase().includes(q) ||
+        (v.visitCode ?? "").toLowerCase().includes(q) ||
         (v.licenseNumber ?? "").toLowerCase().includes(q) ||
         (v.distributorName ?? "").toLowerCase().includes(q)
       );
@@ -382,7 +506,7 @@ export function AdminVisitsSection({ demoState }: { demoState: DemoState }) {
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Store/clinic, doctor, license no. or rep..."
+                placeholder="Visit code, store/clinic, doctor, license no. or rep..."
                 className="pl-9"
               />
             </div>
@@ -456,7 +580,14 @@ export function AdminVisitsSection({ demoState }: { demoState: DemoState }) {
                     onClick={() => setSelectedId(v.id)}
                   >
                     <TableCell>
-                      <p className="font-semibold text-[#142E43]">{v.outletName}</p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-semibold text-[#142E43]">{v.outletName}</p>
+                        {v.visitCode && (
+                          <span className="rounded bg-[#EEF3F8] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#142E43]">
+                            {v.visitCode}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[11px] text-[#53697D] tabular-nums">
                         {v.userName} · {formatDateTime(v.visitedAt)}
                       </p>
@@ -514,7 +645,18 @@ export function AdminVisitsSection({ demoState }: { demoState: DemoState }) {
               {selected ? selected.outletName : "Visit inspector"}
             </CardTitle>
             <CardDescription className="text-xs">
-              {selected ? `Logged ${formatDateTime(selected.visitedAt)}` : "Select a clinic visit"}
+              {selected ? (
+                <span className="flex flex-wrap items-center gap-2">
+                  {selected.visitCode && (
+                    <span className="rounded bg-[#EEF3F8] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#142E43]">
+                      {selected.visitCode}
+                    </span>
+                  )}
+                  <span>Logged {formatDateTime(selected.visitedAt)}</span>
+                </span>
+              ) : (
+                "Select a clinic visit"
+              )}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 pt-5 text-xs">
@@ -522,6 +664,12 @@ export function AdminVisitsSection({ demoState }: { demoState: DemoState }) {
               <>
                 <div className="divide-y divide-[#DFE7EF]">
                   <div className="flex justify-between gap-2 py-2 first:pt-0">
+                    <span className="text-[#53697D]">Visit ID</span>
+                    <span className="font-mono font-semibold text-[#142E43]">
+                      {selected.visitCode || "—"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 py-2">
                     <span className="text-[#53697D]">Doctor / Contact</span>
                     <span className="text-right font-semibold text-[#142E43]">
                       {selected.contactName}
@@ -563,18 +711,33 @@ export function AdminVisitsSection({ demoState }: { demoState: DemoState }) {
                   </div>
                 </div>
 
-                {/* Photo Proof preview */}
+                {/* Photo Proof preview (non-cropping, click to open lightbox) */}
                 <div className="space-y-2">
                   <p className="font-semibold text-[#142E43]">Photo proof</p>
                   {selected.proofPhotoDataUrl ? (
-                    <div className="overflow-hidden rounded-[12px] border border-[#DFE7EF] bg-[#F7F9FC]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLightboxData({
+                          imageUrl: selected.proofPhotoDataUrl!,
+                          title: selected.outletName,
+                          visitCode: selected.visitCode,
+                          licenseNumber: selected.licenseNumber,
+                        })
+                      }
+                      className="group relative flex max-h-[360px] w-full cursor-pointer items-center justify-center overflow-hidden rounded-[12px] border border-[#DFE7EF] bg-[#F1F5F9] p-2 focus:ring-2 focus:ring-[#F28C28] focus:outline-none"
+                    >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={selected.proofPhotoDataUrl}
                         alt={`Visit proof at ${selected.outletName}`}
-                        className="h-44 w-full object-cover"
+                        className="max-h-[340px] w-auto rounded-[8px] object-contain"
                       />
-                    </div>
+                      <span className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-full bg-[#142E43]/85 px-2.5 py-1 text-[10px] font-semibold text-white">
+                        <ZoomIn className="h-3 w-3" aria-hidden="true" />
+                        View full photo
+                      </span>
+                    </button>
                   ) : (
                     <div className="flex items-center gap-2.5 rounded-[12px] border border-dashed border-[#CBD5E1] bg-[#F7F9FC] px-3.5 py-4 text-[#53697D]">
                       <ImageOff className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -583,50 +746,34 @@ export function AdminVisitsSection({ demoState }: { demoState: DemoState }) {
                   )}
                 </div>
 
-                {/* Linked Order details */}
+                {/* Linked Order summary button (opens dedicated Order Detail page) */}
                 {selectedOrder && (
-                  <div className="space-y-2 rounded-[12px] border border-[#DFE7EF] bg-[#F7F9FC] p-3">
+                  <div className="space-y-3 rounded-[12px] border border-[#BEE5D6] bg-[#E9F7F1]/60 p-3.5">
                     <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="font-semibold text-[#142E43] tabular-nums">
-                          {selectedOrder.orderNumber}
-                        </p>
-                        <p className="text-[11px] text-[#53697D]">
-                          {selectedOrder.distributorName || "Distributor"}
-                        </p>
+                      <div className="flex items-center gap-2">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[#279B70]/15 text-[#1E7E5A]">
+                          <PackageCheck className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                        <div>
+                          <p className="font-semibold text-[#1E7E5A]">Order created</p>
+                          <p className="text-[11px] text-[#142E43] tabular-nums">
+                            {selectedOrder.orderNumber} · {formatInr(selectedOrder.totalAmount)}
+                          </p>
+                        </div>
                       </div>
                       <StatusBadge status={selectedOrder.status} />
                     </div>
-                    <div className="overflow-hidden rounded-[8px] border border-[#DFE7EF] bg-white">
-                      <table className="w-full text-[11px]">
-                        <thead className="border-b border-[#DFE7EF] bg-[#F7F9FC] text-left text-[#53697D]">
-                          <tr>
-                            <th className="px-2 py-1.5 font-semibold">Medicine</th>
-                            <th className="px-2 py-1.5 text-right font-semibold">Qty</th>
-                            <th className="px-2 py-1.5 text-right font-semibold">Total</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#DFE7EF]">
-                          {selectedOrder.lines.map((line, idx) => (
-                            <tr key={`${selectedOrder.id}-${line.productId}-${idx}`}>
-                              <td className="px-2 py-1.5 font-medium text-[#142E43]">
-                                {line.productName}
-                              </td>
-                              <td className="px-2 py-1.5 text-right tabular-nums">
-                                {line.quantity}
-                              </td>
-                              <td className="px-2 py-1.5 text-right font-semibold tabular-nums">
-                                {formatInr(line.lineTotal)}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                    <div className="flex items-center justify-between pt-1 text-xs font-semibold text-[#142E43]">
-                      <span>Order total</span>
-                      <span className="tabular-nums">{formatInr(selectedOrder.totalAmount)}</span>
-                    </div>
+                    <Button
+                      asChild
+                      size="sm"
+                      className="h-9 w-full rounded-[10px] bg-[#142E43] font-semibold text-white hover:bg-[#1D405C]"
+                    >
+                      <Link
+                        href={`/admin/orders/detail?id=${encodeURIComponent(selectedOrder.id)}`}
+                      >
+                        View order <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Link>
+                    </Button>
                   </div>
                 )}
 
@@ -643,11 +790,15 @@ export function AdminVisitsSection({ demoState }: { demoState: DemoState }) {
           </CardContent>
         </Card>
       </div>
+
+      {lightboxData && (
+        <PhotoProofLightbox data={lightboxData} onClose={() => setLightboxData(null)} />
+      )}
     </div>
   );
 }
 
-/* ================= ORDERS (Master-Detail) ================= */
+/* ================= ORDERS (Figma Table -> Dedicated Detail Page) ================= */
 interface AdminOrdersSectionProps {
   demoState: DemoState;
   searchQuery: string;
@@ -655,6 +806,9 @@ interface AdminOrdersSectionProps {
   orderFilter: "ALL" | "Pending" | "Approved" | "Rejected";
   onOrderFilterChange: (value: "ALL" | "Pending" | "Approved" | "Rejected") => void;
   onReviewOrder: (orderId: string, status: "Approved" | "Rejected") => Promise<void>;
+  onApproveOrder?: (
+    orderId: string,
+  ) => Promise<{ ok: true; data: ApproveOrderResult } | { ok: false; message: string }>;
 }
 
 export function AdminOrdersSection({
@@ -664,53 +818,98 @@ export function AdminOrdersSection({
   orderFilter,
   onOrderFilterChange,
   onReviewOrder,
+  onApproveOrder,
 }: AdminOrdersSectionProps) {
+  const [distributorFilter, setDistributorFilter] = useState<string>("ALL");
+  const [approvingId, setApprovingId] = useState<string | null>(null);
+  const [waResultByOrder, setWaResultByOrder] = useState<
+    Record<string, ApproveOrderWhatsappResult>
+  >({});
+
+  const visitsById = useMemo(() => {
+    const map = new Map<string, DemoState["visits"][number]>();
+    for (const v of demoState.visits) {
+      map.set(v.id, v);
+    }
+    return map;
+  }, [demoState.visits]);
+
+  const distributorOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const o of demoState.orders) {
+      if (o.distributorName?.trim()) set.add(o.distributorName.trim());
+    }
+    for (const d of demoState.distributors) {
+      if (d.name.trim()) set.add(d.name.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [demoState.distributors, demoState.orders]);
+
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return demoState.orders.filter((order) => {
       if (orderFilter !== "ALL" && order.status !== orderFilter) return false;
+      if (
+        distributorFilter !== "ALL" &&
+        (order.distributorName ?? "").trim().toLowerCase() !== distributorFilter.toLowerCase()
+      ) {
+        return false;
+      }
       if (!q) return true;
+      const linkedVisit = order.visitId ? visitsById.get(order.visitId) : undefined;
       return (
         order.orderNumber.toLowerCase().includes(q) ||
         order.outletName.toLowerCase().includes(q) ||
-        order.userName.toLowerCase().includes(q)
+        order.userName.toLowerCase().includes(q) ||
+        (order.licenseNumber ?? "").toLowerCase().includes(q) ||
+        (order.distributorName ?? "").toLowerCase().includes(q) ||
+        (linkedVisit?.contactName ?? "").toLowerCase().includes(q) ||
+        (linkedVisit?.visitCode ?? "").toLowerCase().includes(q)
       );
     });
-  }, [demoState.orders, orderFilter, searchQuery]);
-
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = useMemo(
-    () => filteredOrders.find((o) => o.id === selectedId) ?? filteredOrders[0] ?? null,
-    [filteredOrders, selectedId],
-  );
+  }, [demoState.orders, distributorFilter, orderFilter, searchQuery, visitsById]);
 
   const approvedCount = demoState.orders.filter((o) => o.status === "Approved").length;
   const pendingCount = demoState.orders.filter((o) => o.status === "Pending").length;
 
+  const handleApproveAndSend = async (orderId: string) => {
+    setApprovingId(orderId);
+    if (onApproveOrder) {
+      const res = await onApproveOrder(orderId);
+      if (res.ok && res.data.whatsappResult) {
+        setWaResultByOrder((prev) => ({ ...prev, [orderId]: res.data.whatsappResult! }));
+      }
+    } else {
+      await onReviewOrder(orderId, "Approved");
+    }
+    setApprovingId((prev) => (prev === orderId ? null : prev));
+  };
+
   return (
     <div className="space-y-5">
+      {/* 3 KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-3">
-        <Card>
+        <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
           <CardContent className="p-5">
-            <p className="text-xs font-medium text-[#53697D]">Orders total</p>
+            <p className="text-xs font-medium text-[#53697D]">Total orders</p>
             <p className="mt-1 font-[family-name:var(--font-manrope)] text-3xl font-bold text-[#142E43] tabular-nums">
               {demoState.orders.length}
             </p>
             <p className="mt-1 text-xs text-[#53697D]">Submitted by active field reps</p>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
           <CardContent className="p-5">
             <p className="text-xs font-medium text-[#53697D]">Approved</p>
             <p className="mt-1 font-[family-name:var(--font-manrope)] text-3xl font-bold text-[#279B70] tabular-nums">
               {approvedCount}
             </p>
-            <p className="mt-1 text-xs text-[#53697D]">Ready for dispatch</p>
+            <p className="mt-1 text-xs text-[#53697D]">Approved for distributor dispatch</p>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
           <CardContent className="p-5">
-            <p className="text-xs font-medium text-[#53697D]">Pending review</p>
+            <p className="text-xs font-medium text-[#53697D]">Pending approval</p>
             <p className="mt-1 font-[family-name:var(--font-manrope)] text-3xl font-bold text-[#B86214] tabular-nums">
               {pendingCount}
             </p>
@@ -719,23 +918,42 @@ export function AdminOrdersSection({
         </Card>
       </div>
 
-      <Card>
+      {/* Filter Bar */}
+      <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
         <CardContent className="flex flex-wrap items-end gap-3 p-4 sm:p-5">
           <div className="min-w-[220px] flex-1 space-y-1">
             <Label className="text-[11px] font-semibold tracking-wider text-[#53697D] uppercase">
-              Search order
+              Search orders
             </Label>
             <div className="relative">
               <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-[#53697D]" />
               <Input
                 value={searchQuery}
                 onChange={(e) => onSearchQueryChange(e.target.value)}
-                placeholder="Order ID, clinic or employee..."
+                placeholder="Order ID, clinic, license, or distributor..."
                 className="pl-9"
               />
             </div>
           </div>
-          <div className="space-y-1">
+          <div className="min-w-[180px] space-y-1">
+            <Label className="text-[11px] font-semibold tracking-wider text-[#53697D] uppercase">
+              Distributor
+            </Label>
+            <Select value={distributorFilter} onValueChange={setDistributorFilter}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="All distributors" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All distributors</SelectItem>
+                {distributorOptions.map((d) => (
+                  <SelectItem key={d} value={d}>
+                    {d}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="min-w-[170px] space-y-1">
             <Label className="text-[11px] font-semibold tracking-wider text-[#53697D] uppercase">
               Status
             </Label>
@@ -745,7 +963,7 @@ export function AdminOrdersSection({
                 onOrderFilterChange(value as "ALL" | "Pending" | "Approved" | "Rejected")
               }
             >
-              <SelectTrigger className="w-[170px]">
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="All statuses" />
               </SelectTrigger>
               <SelectContent>
@@ -759,166 +977,1021 @@ export function AdminOrdersSection({
         </CardContent>
       </Card>
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
-        <Card className="overflow-hidden">
-          <CardHeader className="border-b border-[#DFE7EF] pb-3.5">
-            <CardTitle className="text-base">Order management</CardTitle>
-            <CardDescription className="text-xs">
-              Click any order row to inspect line items and approve or reject.
-            </CardDescription>
-          </CardHeader>
+      {/* Full-Width Order Management Table */}
+      <Card className="overflow-hidden rounded-[16px] border-[#DFE7EF] bg-white">
+        <CardHeader className="border-b border-[#DFE7EF] p-5 pb-3.5">
+          <CardTitle className="font-[family-name:var(--font-manrope)] text-base font-bold text-[#142E43]">
+            Order management
+          </CardTitle>
+          <CardDescription className="text-xs text-[#53697D]">
+            Showing {filteredOrders.length} of {demoState.orders.length} orders · click View to open
+            full order details.
+          </CardDescription>
+        </CardHeader>
+        <div className="overflow-x-auto">
           <Table>
             <TableHeader>
-              <TableRow className="hover:bg-[#F7F9FC]">
-                <TableHead>Order ID / Time</TableHead>
-                <TableHead>Clinic / Outlet</TableHead>
+              <TableRow className="bg-[#F7F9FC]/70 hover:bg-[#F7F9FC]/70">
+                <TableHead className="pl-5">Order</TableHead>
+                <TableHead>Clinic / Doctor</TableHead>
+                <TableHead>Employee</TableHead>
+                <TableHead>Distributor</TableHead>
                 <TableHead>Total</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead className="pr-5 text-right">Action</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {filteredOrders.map((o) => {
-                const isSelected = selected?.id === o.id;
+                const linkedVisit = o.visitId ? visitsById.get(o.visitId) : undefined;
+                const waStatus = waResultByOrder[o.id]?.status ?? o.whatsappStatus;
+                const detailHref = `/admin/orders/detail?id=${encodeURIComponent(o.id)}`;
                 return (
-                  <TableRow
-                    key={o.id}
-                    data-state={isSelected ? "selected" : undefined}
-                    className="cursor-pointer"
-                    onClick={() => setSelectedId(o.id)}
-                  >
-                    <TableCell>
-                      <p className="font-semibold text-[#142E43] tabular-nums">{o.orderNumber}</p>
+                  <TableRow key={o.id} className="hover:bg-[#F7F9FC]">
+                    <TableCell className="pl-5">
+                      <Link href={detailHref} className="block hover:underline">
+                        <p className="font-mono text-xs font-bold text-[#142E43] tabular-nums">
+                          {o.orderNumber}
+                        </p>
+                      </Link>
                       <p className="text-[11px] text-[#53697D] tabular-nums">
                         {formatDateTime(o.createdAt)}
                       </p>
                     </TableCell>
                     <TableCell>
-                      <p className="font-medium text-[#142E43]">{o.outletName}</p>
-                      <p className="text-xs text-[#53697D]">{o.userName}</p>
+                      <p className="font-semibold text-[#142E43]">{o.outletName}</p>
+                      <p className="text-[11px] text-[#53697D]">
+                        {linkedVisit?.contactName || "—"}
+                        {o.licenseNumber ? ` · Lic ${o.licenseNumber}` : ""}
+                      </p>
+                    </TableCell>
+                    <TableCell className="text-xs text-[#142E43]">{o.userName}</TableCell>
+                    <TableCell className="text-xs text-[#142E43]">
+                      {o.distributorName || <span className="text-[#53697D]">Unassigned</span>}
                     </TableCell>
                     <TableCell className="font-semibold text-[#142E43] tabular-nums">
                       {formatInr(o.totalAmount)}
                     </TableCell>
                     <TableCell>
-                      <StatusBadge status={o.status} />
+                      <div className="flex flex-col items-start gap-1">
+                        <StatusBadge status={o.status} />
+                        <WhatsappStatusPill status={waStatus} />
+                      </div>
+                    </TableCell>
+                    <TableCell className="pr-5 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <Button
+                          asChild
+                          variant="outline"
+                          size="sm"
+                          className="h-8 rounded-[8px] border-[#D5E0EA] px-2.5 text-xs font-semibold text-[#142E43]"
+                        >
+                          <Link href={detailHref}>View</Link>
+                        </Button>
+                        {o.status === "Pending" && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={approvingId === o.id}
+                            onClick={() => void handleApproveAndSend(o.id)}
+                            className="h-8 rounded-[8px] bg-[#F28C28] px-2.5 text-xs font-semibold text-white hover:bg-[#DD7A19]"
+                          >
+                            {approvingId === o.id && (
+                              <BrivetSpinner size="sm" variant="white" className="mr-1 h-3 w-3" />
+                            )}
+                            Approve
+                          </Button>
+                        )}
+                      </div>
                     </TableCell>
                   </TableRow>
                 );
               })}
               {filteredOrders.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={4} className="py-10 text-center text-sm text-[#53697D]">
+                  <TableCell colSpan={7} className="py-10 text-center text-sm text-[#53697D]">
                     No orders match your filters.
                   </TableCell>
                 </TableRow>
               )}
             </TableBody>
           </Table>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+/* ================= DEDICATED ORDER DETAIL PAGE (/admin/orders/detail?id=...) ================= */
+interface AdminOrderDetailSectionProps {
+  demoState: DemoState;
+  orderId: string;
+  onReviewOrder: (orderId: string, status: "Approved" | "Rejected") => Promise<void>;
+  onApproveOrder: (
+    orderId: string,
+  ) => Promise<{ ok: true; data: ApproveOrderResult } | { ok: false; message: string }>;
+}
+
+export function AdminOrderDetailSection({
+  demoState,
+  orderId,
+  onReviewOrder,
+  onApproveOrder,
+}: AdminOrderDetailSectionProps) {
+  const [approving, setApproving] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const [waResult, setWaResult] = useState<ApproveOrderWhatsappResult | null>(null);
+  const [lightboxData, setLightboxData] = useState<PhotoLightboxData | null>(null);
+
+  const order = useMemo(
+    () => demoState.orders.find((o) => o.id === orderId) ?? null,
+    [demoState.orders, orderId],
+  );
+  const linkedVisit = useMemo(
+    () => (order?.visitId ? (demoState.visits.find((v) => v.id === order.visitId) ?? null) : null),
+    [demoState.visits, order],
+  );
+  const productUnitsById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of demoState.products) {
+      map.set(p.id, p.unit);
+    }
+    return map;
+  }, [demoState.products]);
+  const distributor = useMemo(() => {
+    if (!order) return null;
+    const byId = order.distributorId
+      ? demoState.distributors.find(
+          (d) => d.id.toLowerCase() === order.distributorId!.toLowerCase(),
+        )
+      : undefined;
+    if (byId) return byId;
+    const nameKey = (order.distributorName ?? "").trim().toLowerCase();
+    return nameKey
+      ? (demoState.distributors.find((d) => d.name.trim().toLowerCase() === nameKey) ?? null)
+      : null;
+  }, [demoState.distributors, order]);
+
+  if (!order) {
+    return (
+      <div className="space-y-4">
+        <Link
+          href="/admin/orders"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#53697D] hover:text-[#142E43]"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Back to orders
+        </Link>
+        <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
+          <CardContent className="p-8 text-center">
+            <h2 className="font-[family-name:var(--font-manrope)] text-lg font-bold text-[#142E43]">
+              Order not found
+            </h2>
+            <p className="mt-1 text-sm text-[#53697D]">
+              This order may have been removed or the link is incomplete.
+            </p>
+            <Button asChild className="mt-4 bg-[#142E43] text-white hover:bg-[#1D405C]">
+              <Link href="/admin/orders">Return to Order management</Link>
+            </Button>
+          </CardContent>
         </Card>
+      </div>
+    );
+  }
 
-        <Card className="h-fit">
-          <CardHeader className="border-b border-[#DFE7EF] pb-4">
-            <CardTitle className="text-base tabular-nums">
-              {selected ? selected.orderNumber : "Order details"}
-            </CardTitle>
-            <CardDescription className="text-xs">
-              {selected ? `Created ${formatDateTime(selected.createdAt)}` : "Select an order row"}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4 pt-5 text-xs">
-            {selected ? (
-              <>
-                <div className="divide-y divide-[#DFE7EF]">
-                  <div className="flex justify-between py-2 first:pt-0">
-                    <span className="text-[#53697D]">Ordered by</span>
-                    <span className="font-semibold text-[#142E43]">{selected.userName}</span>
-                  </div>
-                  <div className="flex justify-between py-2">
-                    <span className="text-[#53697D]">Clinic / Outlet</span>
-                    <span className="font-medium text-[#142E43]">{selected.outletName}</span>
-                  </div>
-                  <div className="flex justify-between py-2">
-                    <span className="text-[#53697D]">Line items</span>
-                    <span className="font-medium text-[#142E43] tabular-nums">
-                      {selected.lines.length} product(s)
-                    </span>
-                  </div>
-                  <div className="flex justify-between py-2 last:pb-0">
-                    <span className="text-[#53697D]">Order value</span>
-                    <span className="font-semibold text-[#142E43] tabular-nums">
-                      {formatInr(selected.totalAmount)}
-                    </span>
-                  </div>
-                </div>
+  const photoUrl = order.proofPhotoDataUrl || linkedVisit?.proofPhotoDataUrl || null;
+  const waStatus: OrderWhatsappStatus = waResult?.status ?? order.whatsappStatus ?? "not_sent";
+  const waNumber = waResult?.to ?? order.whatsappNumber ?? distributor?.phone ?? null;
+  const waError = waResult?.error ?? order.whatsappError ?? null;
+  const waLink =
+    waResult?.waLink ??
+    buildFallbackWaLink(
+      waNumber,
+      `Brivet Order ${order.orderNumber}\nClinic: ${order.outletName}${
+        order.licenseNumber ? `\nLicense: ${order.licenseNumber}` : ""
+      }\nTotal: ${formatInr(order.totalAmount)}\nStatus: ${order.status}`,
+    );
 
-                <div className="overflow-hidden rounded-[10px] border border-[#DFE7EF]">
-                  <table className="w-full text-[11px]">
-                    <thead className="border-b border-[#DFE7EF] bg-[#F7F9FC] text-left text-[#53697D]">
-                      <tr>
-                        <th className="px-2.5 py-1.5 font-semibold">Product</th>
-                        <th className="px-2.5 py-1.5 text-right font-semibold">Qty</th>
-                        <th className="px-2.5 py-1.5 text-right font-semibold">Total</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#DFE7EF]">
-                      {selected.lines.map((line, idx) => (
-                        <tr key={`${selected.id}-${line.productId}-${idx}`}>
-                          <td className="px-2.5 py-1.5 font-medium text-[#142E43]">
-                            {line.productName}
-                          </td>
-                          <td className="px-2.5 py-1.5 text-right tabular-nums">{line.quantity}</td>
-                          <td className="px-2.5 py-1.5 text-right font-semibold tabular-nums">
-                            {formatInr(line.lineTotal)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+  const handleApprove = async () => {
+    setApproving(true);
+    const res = await onApproveOrder(order.id);
+    if (res.ok && res.data.whatsappResult) {
+      setWaResult(res.data.whatsappResult);
+    }
+    setApproving(false);
+  };
 
-                <div
-                  className={`rounded-[12px] border p-3.5 ${
-                    selected.status === "Approved"
-                      ? "border-[#BEE5D6] bg-[#E9F7F1] text-[#1E7E5A]"
-                      : selected.status === "Rejected"
-                        ? "border-[#F7CFCF] bg-[#FEEFEF] text-[#C03535]"
-                        : "border-[#F7D7B5] bg-[#FEF3E7] text-[#B86214]"
-                  }`}
+  const handleReject = async () => {
+    setRejecting(true);
+    await onReviewOrder(order.id, "Rejected");
+    setRejecting(false);
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Top bar with back link + order identity */}
+      <div className="space-y-3">
+        <Link
+          href="/admin/orders"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#53697D] transition-colors hover:text-[#142E43]"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Back to orders
+        </Link>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="font-[family-name:var(--font-manrope)] text-2xl font-bold tracking-tight text-[#142E43] tabular-nums">
+                {order.orderNumber}
+              </h2>
+              <StatusBadge status={order.status} />
+              <WhatsappStatusPill status={waStatus} />
+            </div>
+            <p className="mt-1 text-xs text-[#53697D] tabular-nums">
+              Created {formatDateTime(order.createdAt)} · {order.outletName}
+            </p>
+          </div>
+          <div className="rounded-[12px] border border-[#DFE7EF] bg-white px-4 py-2 text-right">
+            <p className="text-[10px] font-semibold tracking-wider text-[#53697D] uppercase">
+              Grand total
+            </p>
+            <p className="font-[family-name:var(--font-manrope)] text-xl font-bold text-[#142E43] tabular-nums">
+              {formatInr(order.totalAmount)}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* 2-Column Desktop Layout */}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+        {/* Left Column: Order Items + Non-cropping Photo Proof */}
+        <div className="space-y-5">
+          <Card className="overflow-hidden rounded-[16px] border-[#DFE7EF] bg-white">
+            <CardHeader className="border-b border-[#DFE7EF] p-5 pb-3.5">
+              <CardTitle className="font-[family-name:var(--font-manrope)] text-base font-bold text-[#142E43]">
+                Order items ({order.lines.length})
+              </CardTitle>
+              <CardDescription className="text-xs text-[#53697D]">
+                Medicines, quantities, unit pricing, and line totals.
+              </CardDescription>
+            </CardHeader>
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-[#F7F9FC]/70 hover:bg-[#F7F9FC]/70">
+                    <TableHead className="pl-5">Medicine</TableHead>
+                    <TableHead>Unit / Pack</TableHead>
+                    <TableHead className="text-right">Qty</TableHead>
+                    <TableHead className="text-right">Unit price</TableHead>
+                    <TableHead className="pr-5 text-right">Line total</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {order.lines.map((line, idx) => (
+                    <TableRow key={`${order.id}-${line.productId}-${idx}`}>
+                      <TableCell className="pl-5 font-semibold text-[#142E43]">
+                        {line.productName}
+                      </TableCell>
+                      <TableCell className="text-xs text-[#53697D]">
+                        {productUnitsById.get(line.productId) || "—"}
+                      </TableCell>
+                      <TableCell className="text-right font-medium text-[#142E43] tabular-nums">
+                        {line.quantity}
+                      </TableCell>
+                      <TableCell className="text-right text-xs text-[#53697D] tabular-nums">
+                        {formatInr(line.unitPrice)}
+                      </TableCell>
+                      <TableCell className="pr-5 text-right font-semibold text-[#142E43] tabular-nums">
+                        {formatInr(line.lineTotal)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+            <div className="flex items-center justify-between border-t border-[#DFE7EF] bg-[#F7F9FC] px-5 py-4">
+              <span className="text-sm font-semibold text-[#53697D]">Grand total</span>
+              <span className="font-[family-name:var(--font-manrope)] text-2xl font-bold text-[#142E43] tabular-nums">
+                {formatInr(order.totalAmount)}
+              </span>
+            </div>
+          </Card>
+
+          {/* Non-cropping Photo Proof Card */}
+          <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
+            <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 border-b border-[#DFE7EF] p-5 pb-3.5">
+              <div>
+                <CardTitle className="font-[family-name:var(--font-manrope)] text-base font-bold text-[#142E43]">
+                  Photo proof
+                </CardTitle>
+                <CardDescription className="text-xs text-[#53697D]">
+                  Full image preview without cropping.
+                </CardDescription>
+              </div>
+              {photoUrl && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setLightboxData({
+                      imageUrl: photoUrl,
+                      title: order.outletName,
+                      visitCode: linkedVisit?.visitCode,
+                      licenseNumber: order.licenseNumber || linkedVisit?.licenseNumber,
+                    })
+                  }
+                  className="h-9 rounded-[10px] border-[#D5E0EA] font-semibold text-[#142E43]"
                 >
-                  <p className="font-semibold">Status: {selected.status}</p>
-                  <p className="mt-0.5 text-[#53697D]">
-                    {selected.reviewedBy
-                      ? `Reviewed by ${selected.reviewedBy} (${formatDateTime(selected.reviewedAt)})`
-                      : selected.notes || "Waiting for admin review."}
-                  </p>
+                  <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
+                  View full photo
+                </Button>
+              )}
+            </CardHeader>
+            <CardContent className="p-5">
+              {photoUrl ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLightboxData({
+                      imageUrl: photoUrl,
+                      title: order.outletName,
+                      visitCode: linkedVisit?.visitCode,
+                      licenseNumber: order.licenseNumber || linkedVisit?.licenseNumber,
+                    })
+                  }
+                  className="flex max-h-[360px] w-full cursor-pointer items-center justify-center overflow-hidden rounded-[12px] border border-[#DFE7EF] bg-[#F1F5F9] p-3 focus:ring-2 focus:ring-[#F28C28] focus:outline-none"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={photoUrl}
+                    alt={`Photo proof for ${order.orderNumber}`}
+                    className="max-h-[336px] w-auto rounded-[8px] object-contain"
+                  />
+                </button>
+              ) : (
+                <div className="flex items-center gap-2.5 rounded-[12px] border border-dashed border-[#CBD5E1] bg-[#F7F9FC] px-4 py-6 text-xs text-[#53697D]">
+                  <ImageOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>No photo proof attached for this order.</span>
                 </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
 
-                <div className="grid grid-cols-2 gap-2">
+        {/* Right Column: Clinic / Store Card + Distributor + Approval & WhatsApp */}
+        <div className="space-y-5">
+          <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
+            <CardHeader className="border-b border-[#DFE7EF] p-5 pb-3.5">
+              <CardTitle className="font-[family-name:var(--font-manrope)] text-base font-bold text-[#142E43]">
+                Clinic / Store details
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="divide-y divide-[#DFE7EF] p-5 pt-2 text-xs">
+              <div className="flex justify-between gap-3 py-2.5">
+                <span className="text-[#53697D]">Store / Clinic</span>
+                <span className="text-right font-semibold text-[#142E43]">{order.outletName}</span>
+              </div>
+              <div className="flex justify-between gap-3 py-2.5">
+                <span className="text-[#53697D]">Doctor / Contact</span>
+                <span className="text-right font-semibold text-[#142E43]">
+                  {linkedVisit?.contactName || "—"}
+                </span>
+              </div>
+              <div className="flex justify-between gap-3 py-2.5">
+                <span className="text-[#53697D]">License number</span>
+                <span className="font-mono font-semibold text-[#142E43]">
+                  {order.licenseNumber || linkedVisit?.licenseNumber || "Not provided"}
+                </span>
+              </div>
+              <div className="flex justify-between gap-3 py-2.5">
+                <span className="text-[#53697D]">Linked visit</span>
+                {linkedVisit ? (
+                  <Link
+                    href="/admin/visits"
+                    className="inline-flex items-center gap-1 font-mono font-semibold text-[#F28C28] hover:underline"
+                  >
+                    {linkedVisit.visitCode || "View visit"}
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                ) : (
+                  <span className="text-[#53697D]">Direct order</span>
+                )}
+              </div>
+              <div className="flex justify-between gap-3 py-2.5">
+                <span className="text-[#53697D]">Employee</span>
+                <span className="font-semibold text-[#142E43]">{order.userName}</span>
+              </div>
+              {order.notes && (
+                <div className="py-2.5">
+                  <span className="text-[#53697D]">Order notes</span>
+                  <p className="mt-1 leading-relaxed text-[#142E43]">{order.notes}</p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
+            <CardHeader className="border-b border-[#DFE7EF] p-5 pb-3.5">
+              <CardTitle className="font-[family-name:var(--font-manrope)] text-base font-bold text-[#142E43]">
+                Distributor &amp; Dispatch
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4 p-5 text-xs">
+              <div className="divide-y divide-[#DFE7EF] rounded-[12px] border border-[#DFE7EF] bg-[#F7F9FC]/60 px-3.5">
+                <div className="flex justify-between gap-3 py-2.5">
+                  <span className="text-[#53697D]">Distributor</span>
+                  <span className="text-right font-semibold text-[#142E43]">
+                    {order.distributorName || "Unassigned"}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3 py-2.5">
+                  <span className="text-[#53697D]">WhatsApp number</span>
+                  <span className="font-mono font-semibold text-[#142E43] tabular-nums">
+                    {waNumber || "Not set"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <span className="text-[#53697D]">WhatsApp status</span>
+                  <WhatsappStatusPill status={waStatus} />
+                </div>
+              </div>
+
+              {waStatus === "sent" && (
+                <div className="flex items-start gap-2.5 rounded-[12px] border border-[#BEE5D6] bg-[#E9F7F1] p-3.5 text-[#1E7E5A]">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <div>
+                    <p className="font-semibold">
+                      WhatsApp sent{waNumber ? ` to ${waNumber}` : ""}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#142E43]">
+                      {order.whatsappSentAt
+                        ? `Sent at ${formatDateTime(order.whatsappSentAt)}.`
+                        : "Order notification delivered via WhatsApp API."}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {waStatus === "not_configured" && (
+                <div className="space-y-2.5 rounded-[12px] border border-[#F5D3A8] bg-[#FEF3E7] p-3.5 text-[#B86214]">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <div>
+                      <p className="font-semibold">WhatsApp API not configured yet</p>
+                      <p className="mt-0.5 text-[11px] text-[#142E43]">
+                        Order approval is saved. Send the dispatch summary manually below.
+                      </p>
+                    </div>
+                  </div>
+                  {waLink && (
+                    <Button
+                      asChild
+                      size="sm"
+                      className="h-9 w-full rounded-[10px] bg-[#279B70] font-semibold text-white hover:bg-[#1E7E5A]"
+                    >
+                      <a href={waLink} target="_blank" rel="noreferrer">
+                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                        Open in WhatsApp
+                      </a>
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              {waStatus === "failed" && (
+                <div className="space-y-2.5 rounded-[12px] border border-[#F7CFCF] bg-[#FEEFEF] p-3.5 text-[#C03535]">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <div>
+                      <p className="font-semibold">WhatsApp delivery failed</p>
+                      <p className="mt-0.5 text-[11px] text-[#142E43]">
+                        {waError || "Could not send message via WhatsApp API."}
+                      </p>
+                    </div>
+                  </div>
+                  {waLink && (
+                    <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      className="h-9 w-full rounded-[10px] border-[#F7CFCF] bg-white font-semibold text-[#C03535] hover:bg-[#FEEFEF]"
+                    >
+                      <a href={waLink} target="_blank" rel="noreferrer">
+                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                        Open in WhatsApp
+                      </a>
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              {order.status === "Pending" ? (
+                <div className="space-y-2 pt-1">
                   <Button
                     type="button"
-                    size="sm"
-                    onClick={() => void onReviewOrder(selected.id, "Approved")}
-                    className="bg-[#279B70] hover:bg-[#1E7E5A]"
+                    disabled={approving || rejecting}
+                    onClick={() => void handleApprove()}
+                    className="h-11 w-full rounded-[12px] bg-[#F28C28] font-semibold text-white hover:bg-[#DD7A19]"
                   >
-                    <Check className="h-3.5 w-3.5" /> Approve
+                    {approving ? (
+                      <BrivetSpinner size="sm" variant="white" className="mr-1.5" />
+                    ) : (
+                      <Check className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    Approve &amp; send WhatsApp
                   </Button>
                   <Button
                     type="button"
                     variant="outline"
-                    size="sm"
-                    onClick={() => void onReviewOrder(selected.id, "Rejected")}
-                    className="border-[#F7CFCF] text-[#C03535] hover:bg-[#FEEFEF]"
+                    disabled={rejecting || approving}
+                    onClick={() => void handleReject()}
+                    className="h-10 w-full rounded-[12px] border-[#F7CFCF] font-semibold text-[#C03535] hover:bg-[#FEEFEF]"
                   >
-                    <X className="h-3.5 w-3.5" /> Reject
+                    {rejecting && (
+                      <BrivetSpinner size="sm" variant="navy" className="mr-1.5 h-3.5 w-3.5" />
+                    )}
+                    <X className="h-4 w-4" aria-hidden="true" />
+                    Reject order
                   </Button>
                 </div>
-              </>
-            ) : (
-              <p className="py-6 text-center text-[#53697D]">No order selected.</p>
-            )}
+              ) : (
+                waLink &&
+                waStatus !== "sent" &&
+                waStatus !== "not_configured" &&
+                waStatus !== "failed" && (
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    className="h-10 w-full rounded-[12px] border-[#D5E0EA] font-semibold text-[#142E43]"
+                  >
+                    <a href={waLink} target="_blank" rel="noreferrer">
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                      Open in WhatsApp
+                    </a>
+                  </Button>
+                )
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      {lightboxData && (
+        <PhotoProofLightbox data={lightboxData} onClose={() => setLightboxData(null)} />
+      )}
+    </div>
+  );
+}
+
+/* ================= MEDICINES CATALOG (/admin/medicines) ================= */
+interface AdminMedicinesSectionProps {
+  demoState: DemoState;
+  onAddProduct: (payload: {
+    name: string;
+    sku?: string;
+    unit: string;
+    unitPrice: number;
+    strength?: string;
+    category?: string;
+    isActive?: boolean;
+  }) => Promise<{ ok: true } | { ok: false; message: string }>;
+  onEditProduct: (
+    productId: string,
+    payload: {
+      name?: string;
+      sku?: string;
+      unit?: string;
+      unitPrice?: number;
+      strength?: string;
+      category?: string;
+      isActive?: boolean;
+    },
+  ) => Promise<{ ok: true } | { ok: false; message: string }>;
+}
+
+export function AdminMedicinesSection({
+  demoState,
+  onAddProduct,
+  onEditProduct,
+}: AdminMedicinesSectionProps) {
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "Active" | "Inactive">("ALL");
+  const [showModal, setShowModal] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<DemoProduct | null>(null);
+  const [name, setName] = useState("");
+  const [sku, setSku] = useState("");
+  const [unit, setUnit] = useState("");
+  const [strength, setStrength] = useState("");
+  const [unitPrice, setUnitPrice] = useState("");
+  const [category, setCategory] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+
+  const products = demoState.products;
+
+  const filteredProducts = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return products.filter((p) => {
+      if (statusFilter === "Active" && !p.isActive) return false;
+      if (statusFilter === "Inactive" && p.isActive) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        (p.strength ?? "").toLowerCase().includes(q) ||
+        (p.category ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [products, query, statusFilter]);
+
+  const activeCount = products.filter((p) => p.isActive).length;
+  const inactiveCount = products.filter((p) => !p.isActive).length;
+
+  const openAddModal = () => {
+    setEditingProduct(null);
+    setName("");
+    setSku("");
+    setUnit("");
+    setStrength("");
+    setUnitPrice("");
+    setCategory("");
+    setFormError(null);
+    setShowModal(true);
+  };
+
+  const openEditModal = (product: DemoProduct) => {
+    setEditingProduct(product);
+    setName(product.name);
+    setSku(product.sku);
+    setUnit(product.unit);
+    setStrength(product.strength ?? "");
+    setUnitPrice(String(product.unitPrice));
+    setCategory(product.category ?? "");
+    setFormError(null);
+    setShowModal(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    const trimmedName = name.trim();
+    const trimmedUnit = unit.trim();
+    const parsedPrice = Number(unitPrice);
+    if (!trimmedName) {
+      setFormError("Medicine name is required.");
+      return;
+    }
+    if (!trimmedUnit) {
+      setFormError("Unit / Pack is required.");
+      return;
+    }
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      setFormError("Enter a valid price in ₹.");
+      return;
+    }
+
+    setSaving(true);
+    const res = editingProduct
+      ? await onEditProduct(editingProduct.id, {
+          name: trimmedName,
+          sku: sku.trim() || undefined,
+          unit: trimmedUnit,
+          strength: strength.trim() || undefined,
+          unitPrice: parsedPrice,
+          category: category.trim() || undefined,
+        })
+      : await onAddProduct({
+          name: trimmedName,
+          sku: sku.trim() || undefined,
+          unit: trimmedUnit,
+          strength: strength.trim() || undefined,
+          unitPrice: parsedPrice,
+          category: category.trim() || undefined,
+          isActive: true,
+        });
+    setSaving(false);
+
+    if (!res.ok) {
+      setFormError(res.message);
+      return;
+    }
+    setShowModal(false);
+  };
+
+  const handleToggleStatus = async (product: DemoProduct) => {
+    setTogglingId(product.id);
+    await onEditProduct(product.id, { isActive: !product.isActive });
+    setTogglingId((prev) => (prev === product.id ? null : prev));
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* 3 KPI Cards */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
+          <CardContent className="p-5">
+            <p className="text-xs font-medium text-[#53697D]">Total medicines</p>
+            <p className="mt-1 font-[family-name:var(--font-manrope)] text-3xl font-bold text-[#142E43] tabular-nums">
+              {products.length}
+            </p>
+            <p className="mt-1 text-xs text-[#53697D]">Listed in catalog</p>
+          </CardContent>
+        </Card>
+        <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
+          <CardContent className="p-5">
+            <p className="text-xs font-medium text-[#53697D]">Active</p>
+            <p className="mt-1 font-[family-name:var(--font-manrope)] text-3xl font-bold text-[#279B70] tabular-nums">
+              {activeCount}
+            </p>
+            <p className="mt-1 text-xs text-[#53697D]">Available for field orders</p>
+          </CardContent>
+        </Card>
+        <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
+          <CardContent className="p-5">
+            <p className="text-xs font-medium text-[#53697D]">Inactive</p>
+            <p className="mt-1 font-[family-name:var(--font-manrope)] text-3xl font-bold text-[#C03535] tabular-nums">
+              {inactiveCount}
+            </p>
+            <p className="mt-1 text-xs text-[#53697D]">Hidden from new orders</p>
           </CardContent>
         </Card>
       </div>
+
+      {/* Filter Bar */}
+      <Card className="rounded-[16px] border-[#DFE7EF] bg-white">
+        <CardContent className="flex flex-wrap items-end gap-3 p-4 sm:p-5">
+          <div className="min-w-[220px] flex-1 space-y-1">
+            <Label className="text-[11px] font-semibold tracking-wider text-[#53697D] uppercase">
+              Search medicines
+            </Label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-[#53697D]" />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Medicine name or SKU..."
+                className="pl-9"
+              />
+            </div>
+          </div>
+          <div className="min-w-[170px] space-y-1">
+            <Label className="text-[11px] font-semibold tracking-wider text-[#53697D] uppercase">
+              Status
+            </Label>
+            <Select
+              value={statusFilter}
+              onValueChange={(value) => setStatusFilter(value as "ALL" | "Active" | "Inactive")}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="All statuses" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All statuses</SelectItem>
+                <SelectItem value="Active">Active</SelectItem>
+                <SelectItem value="Inactive">Inactive</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <Button
+            type="button"
+            onClick={openAddModal}
+            className="h-10 rounded-[12px] bg-[#F28C28] px-4 font-semibold text-white hover:bg-[#DD7A19]"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Add medicine
+          </Button>
+        </CardContent>
+      </Card>
+
+      {/* Full-Width Medicines Table */}
+      <Card className="overflow-hidden rounded-[16px] border-[#DFE7EF] bg-white">
+        <CardHeader className="border-b border-[#DFE7EF] p-5 pb-3.5">
+          <CardTitle className="font-[family-name:var(--font-manrope)] text-base font-bold text-[#142E43]">
+            Medicine catalog
+          </CardTitle>
+          <CardDescription className="text-xs text-[#53697D]">
+            Showing {filteredProducts.length} of {products.length} medicines.
+          </CardDescription>
+        </CardHeader>
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-[#F7F9FC]/70 hover:bg-[#F7F9FC]/70">
+                <TableHead className="pl-5">Medicine</TableHead>
+                <TableHead>SKU / Code</TableHead>
+                <TableHead>Unit / Strength</TableHead>
+                <TableHead className="text-right">Price (₹)</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="pr-5 text-right">Action</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredProducts.map((p) => {
+                const isInactive = !p.isActive;
+                return (
+                  <TableRow key={p.id} className="hover:bg-[#F7F9FC]">
+                    <TableCell className="pl-5">
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[#EEF3F8] text-[#142E43]">
+                          <Pill className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                        <div>
+                          <p className="font-semibold text-[#142E43]">{p.name}</p>
+                          {p.category && <p className="text-[11px] text-[#53697D]">{p.category}</p>}
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs text-[#142E43]">{p.sku}</TableCell>
+                    <TableCell className="text-xs text-[#53697D]">
+                      {p.strength ? `${p.unit} · ${p.strength}` : p.unit}
+                    </TableCell>
+                    <TableCell className="text-right font-semibold text-[#142E43] tabular-nums">
+                      {formatInr(p.unitPrice)}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge status={p.isActive ? "Active" : "Inactive"} />
+                    </TableCell>
+                    <TableCell className="pr-5 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => openEditModal(p)}
+                          className="h-8 rounded-[8px] border-[#D5E0EA] px-2.5 text-xs font-semibold text-[#142E43]"
+                        >
+                          <Pencil className="h-3 w-3" aria-hidden="true" />
+                          Edit
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={togglingId === p.id}
+                          onClick={() => void handleToggleStatus(p)}
+                          className={
+                            isInactive
+                              ? "h-8 rounded-[8px] border-[#BEE5D6] px-2.5 text-xs font-semibold text-[#1E7E5A] hover:bg-[#E9F7F1]"
+                              : "h-8 rounded-[8px] border-[#F7CFCF] px-2.5 text-xs font-semibold text-[#C03535] hover:bg-[#FEEFEF]"
+                          }
+                        >
+                          {togglingId === p.id && (
+                            <BrivetSpinner size="sm" variant="navy" className="mr-1 h-3 w-3" />
+                          )}
+                          {isInactive ? "Activate" : "Deactivate"}
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+              {filteredProducts.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={6} className="py-10 text-center text-sm text-[#53697D]">
+                    No medicines match your filters.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      </Card>
+
+      {/* Add / Edit Medicine Modal */}
+      {showModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={editingProduct ? "Edit medicine" : "Add medicine"}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#142E43]/60 p-4 backdrop-blur-[2px]"
+          onClick={() => setShowModal(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-[20px] border border-[#DFE7EF] bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-[#DFE7EF] px-6 py-4">
+              <div>
+                <h2 className="font-[family-name:var(--font-manrope)] text-lg font-bold text-[#142E43]">
+                  {editingProduct ? "Edit medicine" : "Add medicine"}
+                </h2>
+                <p className="mt-0.5 text-xs text-[#53697D]">
+                  {editingProduct
+                    ? "Update medicine details, pack size, or pricing."
+                    : "Add a new medicine to the field ordering catalog."}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setShowModal(false)}
+                aria-label="Close modal"
+                className="h-9 w-9 rounded-full text-[#53697D] hover:bg-[#EEF3F8] hover:text-[#142E43]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </div>
+            <form onSubmit={(e) => void handleSave(e)} className="space-y-4 p-6">
+              <div className="space-y-1.5">
+                <Label htmlFor="med-name">Medicine name *</Label>
+                <Input
+                  id="med-name"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Amoxyclav 625 Tablet"
+                />
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="med-sku">SKU / Code</Label>
+                  <Input
+                    id="med-sku"
+                    value={sku}
+                    onChange={(e) => setSku(e.target.value)}
+                    placeholder="Auto-generated if left blank"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="med-price">Price (₹) *</Label>
+                  <Input
+                    id="med-price"
+                    required
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={unitPrice}
+                    onChange={(e) => setUnitPrice(e.target.value)}
+                    placeholder="e.g. 185"
+                  />
+                </div>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="med-unit">Unit / Pack *</Label>
+                  <Input
+                    id="med-unit"
+                    required
+                    value={unit}
+                    onChange={(e) => setUnit(e.target.value)}
+                    placeholder="e.g. Strip of 10"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="med-strength">Strength</Label>
+                  <Input
+                    id="med-strength"
+                    value={strength}
+                    onChange={(e) => setStrength(e.target.value)}
+                    placeholder="Optional (e.g. 625 mg)"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="med-category">Category</Label>
+                <Input
+                  id="med-category"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  placeholder="Optional (e.g. Antibiotic)"
+                />
+              </div>
+
+              {formError && (
+                <p
+                  role="alert"
+                  className="rounded-[10px] border border-[#F7CFCF] bg-[#FEEFEF] px-3 py-2 text-xs font-medium text-[#C03535]"
+                >
+                  {formError}
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowModal(false)}
+                  className="h-11 rounded-[12px] px-5"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={saving}
+                  className="h-11 rounded-[12px] bg-[#F28C28] px-5 font-semibold text-white hover:bg-[#DD7A19]"
+                >
+                  {saving && <BrivetSpinner size="sm" variant="white" className="mr-1.5" />}
+                  {saving ? "Saving..." : editingProduct ? "Save changes" : "Save medicine"}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1026,6 +2099,7 @@ export function AdminTeamSection({
   const [detailUserId, setDetailUserId] = useState<string | null>(null);
   const [editingDistributors, setEditingDistributors] = useState<string[] | null>(null);
   const [savingDistributors, setSavingDistributors] = useState(false);
+  const [togglingUserId, setTogglingUserId] = useState<string | null>(null);
   const today = useMemo(() => todayLocalDate(), []);
 
   // Brivet admins are not employees and must not appear in the Employee directory or KPIs.
@@ -1507,13 +2581,22 @@ export function AdminTeamSection({
                           type="button"
                           variant="outline"
                           size="sm"
-                          onClick={() => void onToggleUserStatus(u.id, u.status)}
+                          disabled={togglingUserId === u.id}
+                          onClick={() => {
+                            setTogglingUserId(u.id);
+                            void onToggleUserStatus(u.id, u.status).finally(() =>
+                              setTogglingUserId((prev) => (prev === u.id ? null : prev)),
+                            );
+                          }}
                           className={
                             isInactive
                               ? "h-7 rounded-[8px] border-[#BEE5D6] px-2.5 text-[11px] font-semibold text-[#1E7E5A] hover:bg-[#E9F7F1]"
                               : "h-7 rounded-[8px] border-[#F7CFCF] px-2.5 text-[11px] font-semibold text-[#C03535] hover:bg-[#FEEFEF]"
                           }
                         >
+                          {togglingUserId === u.id && (
+                            <BrivetSpinner size="sm" variant="navy" className="mr-1 h-3 w-3" />
+                          )}
                           {isInactive ? "Activate" : "Deactivate"}
                         </Button>
                       )}
@@ -1661,6 +2744,9 @@ export function AdminTeamSection({
                           );
                         }}
                       >
+                        {savingDistributors && (
+                          <BrivetSpinner size="sm" variant="white" className="mr-1 h-3 w-3" />
+                        )}
                         {savingDistributors ? "Saving..." : "Save"}
                       </Button>
                     </div>
@@ -1733,8 +2819,17 @@ export function AdminTeamSection({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => void onToggleUserStatus(detailUser.id, detailUser.status)}
+                  disabled={togglingUserId === detailUser.id}
+                  onClick={() => {
+                    setTogglingUserId(detailUser.id);
+                    void onToggleUserStatus(detailUser.id, detailUser.status).finally(() =>
+                      setTogglingUserId((prev) => (prev === detailUser.id ? null : prev)),
+                    );
+                  }}
                 >
+                  {togglingUserId === detailUser.id && (
+                    <BrivetSpinner size="sm" variant="navy" className="mr-1.5 h-3.5 w-3.5" />
+                  )}
                   {detailUser.status === "Active" ? "Deactivate account" : "Activate account"}
                 </Button>
               )}
@@ -2205,6 +3300,7 @@ export function AdminDistributorsSection({
                   Cancel
                 </Button>
                 <Button type="submit" disabled={saving} className="h-11 rounded-[12px] px-5">
+                  {saving && <BrivetSpinner size="sm" variant="white" className="mr-1.5" />}
                   {saving ? "Saving..." : "Save distributor"}
                 </Button>
               </div>

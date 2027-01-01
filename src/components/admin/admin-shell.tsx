@@ -9,9 +9,9 @@ import {
   Clock3,
   Command,
   LayoutDashboard,
-  Loader2,
   LogOut,
   Menu,
+  Pill,
   RefreshCw,
   Route,
   Settings,
@@ -28,6 +28,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { AdminPageSkeleton, FullPageLoader } from "@/components/ui/loader";
 import { cn } from "@/lib/utils";
 
 export const ADMIN_NAV_ITEMS: Array<{
@@ -82,9 +83,17 @@ export const ADMIN_NAV_ITEMS: Array<{
     href: "/admin/orders",
     label: "Orders",
     icon: ShoppingCart,
-    eyebrow: "FIELD ACTIVITY",
+    eyebrow: "WORKSPACE",
     title: "Orders",
-    description: "Search, filter, and review submitted field orders.",
+    description: "Review medicine orders, approve dispatch, and notify distributors.",
+  },
+  {
+    href: "/admin/medicines",
+    label: "Medicines",
+    icon: Pill,
+    eyebrow: "WORKSPACE",
+    title: "Medicines",
+    description: "Manage listed medicines, pricing, and availability for orders.",
   },
   {
     href: "/admin/reports",
@@ -122,11 +131,19 @@ export function AdminShell({ children }: { children: ReactNode }) {
       (item) => pathname === item.href || pathname.startsWith(`${item.href}/`),
     ) ?? ADMIN_NAV_ITEMS[0]!;
 
-  if (!session || (loading && !demoState)) {
+  if (!session) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F7F9FC] text-sm text-[#53697D]">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#F28C28]" />
-        Loading Brivet Admin...
+      <FullPageLoader
+        label="Loading Brivet Admin..."
+        description="Verifying your administrator session"
+      />
+    );
+  }
+
+  if (loading && !demoState) {
+    return (
+      <div className="min-h-screen bg-[#F7F9FC]">
+        <AdminPageSkeleton />
       </div>
     );
   }

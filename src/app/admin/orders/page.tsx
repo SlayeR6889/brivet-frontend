@@ -1,16 +1,27 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAdminContext } from "@/components/admin/admin-context";
 import { AdminOrdersSection } from "@/components/admin/admin-sections";
 
-export default function AdminOrdersPage() {
-  const { demoState, reviewOrder } = useAdminContext();
+function AdminOrdersContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { demoState, reviewOrder, approveOrder } = useAdminContext();
   const [searchQuery, setSearchQuery] = useState("");
   const [orderFilter, setOrderFilter] = useState<"ALL" | "Pending" | "Approved" | "Rejected">(
     "ALL",
   );
-  if (!demoState) return null;
+  const legacyOrderId = searchParams.get("order");
+
+  useEffect(() => {
+    if (legacyOrderId) {
+      router.replace(`/admin/orders/detail?id=${encodeURIComponent(legacyOrderId)}`);
+    }
+  }, [legacyOrderId, router]);
+
+  if (!demoState || legacyOrderId) return null;
 
   return (
     <AdminOrdersSection
@@ -20,6 +31,15 @@ export default function AdminOrdersPage() {
       orderFilter={orderFilter}
       onOrderFilterChange={setOrderFilter}
       onReviewOrder={reviewOrder}
+      onApproveOrder={approveOrder}
     />
+  );
+}
+
+export default function AdminOrdersPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-[#53697D]">Loading orders...</div>}>
+      <AdminOrdersContent />
+    </Suspense>
   );
 }

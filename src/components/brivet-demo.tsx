@@ -7,7 +7,6 @@ import {
   Clock3,
   Command,
   LayoutDashboard,
-  Loader2,
   LogOut,
   Menu,
   Navigation,
@@ -61,6 +60,7 @@ import {
 } from "@/lib/demo-api";
 import { publicEnv } from "@/lib/env";
 import type { GpsSnapshot } from "@/lib/location";
+import { AdminPageSkeleton, EmployeeAppSkeleton, FullPageLoader } from "@/components/ui/loader";
 import { cn } from "@/lib/utils";
 
 type ViewMode = "employee" | "admin";
@@ -546,11 +546,7 @@ export function BrivetDemo() {
   };
 
   if (!authReady) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-      </div>
-    );
+    return <FullPageLoader label="Loading Brivet..." description="Checking your session" />;
   }
 
   if (!session) {
@@ -663,10 +659,13 @@ export function BrivetDemo() {
         {toastEl}
 
         {loading && !demoState ? (
-          <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-4 text-center">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">Connecting to Brivet API...</p>
-          </div>
+          viewMode === "admin" ? (
+            <div className="min-h-screen bg-[#F7F9FC]">
+              <AdminPageSkeleton />
+            </div>
+          ) : (
+            <EmployeeAppSkeleton />
+          )
         ) : error && !demoState ? (
           <div className="mx-auto max-w-xl space-y-4 px-4 py-12 pt-[max(3rem,env(safe-area-inset-top))]">
             <Card className="border-red-200">

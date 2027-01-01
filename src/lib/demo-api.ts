@@ -33,6 +33,9 @@ export const demoProductSchema = z.object({
   name: z.string(),
   unit: z.string(),
   unitPrice: z.number(),
+  strength: z.string().optional(),
+  category: z.string().optional(),
+  isActive: z.boolean().default(true),
 });
 
 export const distributorWhatsappStatusSchema = z.enum(["Verified", "Pending"]);
@@ -62,6 +65,7 @@ export const demoAttendanceSchema = z.object({
 
 export const demoVisitSchema = z.object({
   id: z.string(),
+  visitCode: z.string().optional(),
   userId: z.string(),
   userName: z.string(),
   outletName: z.string(),
@@ -89,6 +93,8 @@ export const demoOrderLineSchema = z.object({
   lineTotal: z.number(),
 });
 
+export const orderWhatsappStatusSchema = z.enum(["not_sent", "sent", "failed", "not_configured"]);
+
 export const demoOrderSchema = z.object({
   id: z.string(),
   orderNumber: z.string(),
@@ -102,6 +108,13 @@ export const demoOrderSchema = z.object({
   createdAt: z.string(),
   reviewedBy: z.string().nullable(),
   reviewedAt: z.string().nullable(),
+  approvedAt: z.string().nullable().optional(),
+  approvedBy: z.string().nullable().optional(),
+  whatsappStatus: orderWhatsappStatusSchema.optional(),
+  whatsappSentAt: z.string().nullable().optional(),
+  whatsappMessageId: z.string().nullable().optional(),
+  whatsappError: z.string().nullable().optional(),
+  whatsappNumber: z.string().nullable().optional(),
   syncStatus: syncStatusSchema,
   visitId: z.string().optional(),
   licenseNumber: z.string().optional(),
@@ -363,11 +376,35 @@ export function postOrder(payload: {
   });
 }
 
+export type OrderWhatsappStatus = z.infer<typeof orderWhatsappStatusSchema>;
+
+export interface ApproveOrderWhatsappResult {
+  status: OrderWhatsappStatus;
+  to?: string | null;
+  messageId?: string | null;
+  error?: string | null;
+  waLink?: string | null;
+}
+
+export interface ApproveOrderResult {
+  order: DemoOrder;
+  whatsappResult?: ApproveOrderWhatsappResult;
+}
+
 export function patchOrderStatus(orderId: string, status: "Approved" | "Rejected") {
   return apiRequest<DemoOrder>(`/api/v1/app/orders/${encodeURIComponent(orderId)}/status`, {
     method: "PATCH",
     body: JSON.stringify({ status }),
   });
+}
+
+export function approveOrder(orderId: string) {
+  return apiRequest<ApproveOrderResult>(
+    `/api/v1/app/orders/${encodeURIComponent(orderId)}/approve`,
+    {
+      method: "POST",
+    },
+  );
 }
 
 export interface TimelineSegment {
@@ -456,6 +493,39 @@ export function patchTeamMemberRole(userId: string, role: "employee" | "admin" |
   return apiRequest<DemoUser>(`/api/v1/app/team/${encodeURIComponent(userId)}/role`, {
     method: "PATCH",
     body: JSON.stringify({ role }),
+  });
+}
+
+export function createProduct(payload: {
+  name: string;
+  sku?: string;
+  unit: string;
+  unitPrice: number;
+  strength?: string;
+  category?: string;
+  isActive?: boolean;
+}) {
+  return apiRequest<DemoProduct>("/api/v1/app/products", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateProduct(
+  productId: string,
+  payload: {
+    name?: string;
+    sku?: string;
+    unit?: string;
+    unitPrice?: number;
+    strength?: string;
+    category?: string;
+    isActive?: boolean;
+  },
+) {
+  return apiRequest<DemoProduct>(`/api/v1/app/products/${encodeURIComponent(productId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
   });
 }
 
