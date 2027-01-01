@@ -64,7 +64,10 @@ function BadgeIcon({ status }: { status: BadgeVariant }) {
 
 export function StatusBadge({ status }: { status: BadgeVariant }) {
   return (
-    <Badge variant={BADGE_MAP[status]} className="rounded-full px-2 py-0.5 font-medium">
+    <Badge
+      variant={BADGE_MAP[status]}
+      className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+    >
       <BadgeIcon status={status} />
       <span>{status}</span>
     </Badge>

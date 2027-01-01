@@ -3,11 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BarChart3,
-  Check,
   ClipboardList,
   Clock3,
   Command,
-  Download,
   Home,
   LayoutDashboard,
   Loader2,
@@ -19,17 +17,26 @@ import {
   Plus,
   RefreshCw,
   Route,
-  Search,
   Settings,
-  ShieldCheck,
   ShoppingCart,
   Trash2,
+  Truck,
   User,
   Users,
   Wifi,
   WifiOff,
   X,
 } from "lucide-react";
+import { AdminDashboardOverview } from "@/components/admin/admin-dashboard-overview";
+import {
+  AdminAttendanceSection,
+  AdminDistributorsSection,
+  AdminOrdersSection,
+  AdminReportsSection,
+  AdminSettingsSection,
+  AdminTeamSection,
+  AdminVisitsSection,
+} from "@/components/admin/admin-sections";
 import { AdminJourneyView } from "@/components/admin-journey-view";
 import { BackendStatus } from "@/components/backend-status";
 import { GpsProvider, useGpsTracker, type GpsSyncState } from "@/components/gps-provider";
@@ -50,24 +57,18 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { getStoredSession, logoutSession, type AuthSession } from "@/lib/auth";
 import {
   downloadReportCsv,
   fetchDemoBootstrap,
+  patchDistributorWhatsappStatus,
   patchOrderStatus,
   patchTeamMemberRole,
   patchTeamMemberStatus,
   postCheckIn,
   postCheckOut,
+  postDistributor,
   postLocationPoint,
   postOrder,
   postSyncBatch,
@@ -84,7 +85,15 @@ import { cn } from "@/lib/utils";
 type ViewMode = "employee" | "admin";
 type EmployeeTab = "home" | "attendance" | "visits" | "orders" | "profile";
 type AdminTab =
-  "dashboard" | "journey" | "team" | "attendance" | "visits" | "orders" | "reports" | "settings";
+  | "dashboard"
+  | "journey"
+  | "team"
+  | "attendance"
+  | "visits"
+  | "orders"
+  | "reports"
+  | "distributors"
+  | "settings";
 
 const QUEUE_STORAGE_KEY = "brivet_starter_offline_queue_v1";
 
@@ -143,30 +152,62 @@ const EMPLOYEE_TABS: Array<{ id: EmployeeTab; label: string; icon: typeof Home }
 
 const ADMIN_TABS: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "journey", label: "Journey", icon: Route },
-  { id: "team", label: "Team", icon: Users },
-  { id: "attendance", label: "Attendance", icon: Clock3 },
-  { id: "visits", label: "Visits", icon: ClipboardList },
+  { id: "journey", label: "GPS Tracking", icon: Route },
+  { id: "team", label: "Employees", icon: Users },
+  { id: "attendance", label: "History", icon: Clock3 },
+  { id: "visits", label: "Clinic Visits", icon: ClipboardList },
   { id: "orders", label: "Orders", icon: ShoppingCart },
   { id: "reports", label: "Reports", icon: BarChart3 },
+  { id: "distributors", label: "Distributors", icon: Truck },
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
-const ADMIN_TITLES: Record<AdminTab, { title: string; description: string }> = {
-  dashboard: { title: "Dashboard", description: "Live overview of your field team and orders." },
-  journey: { title: "Journey", description: "End-to-end GPS trail and activity timeline." },
+const ADMIN_TITLES: Record<AdminTab, { eyebrow: string; title: string; description: string }> = {
+  dashboard: {
+    eyebrow: "WORKSPACE",
+    title: "Field operations overview",
+    description: "Live overview of your field team, visits, and orders.",
+  },
+  journey: {
+    eyebrow: "FIELD ACTIVITY",
+    title: "GPS tracking",
+    description: "Recorded location pins, route segments, and activity timeline.",
+  },
   team: {
-    title: "Team Management",
-    description: "Invite members, assign roles, and manage access.",
+    eyebrow: "TEAM",
+    title: "Employee directory",
+    description: "Manage field employees, assignments and current duty status.",
   },
   attendance: {
-    title: "Attendance",
+    eyebrow: "FIELD ACTIVITY",
+    title: "Location & shift history",
     description: "Daily check-in and check-out logs across your team.",
   },
-  visits: { title: "Visits", description: "Manual outlet visit records submitted by field reps." },
-  orders: { title: "Orders", description: "Search, filter, and review submitted field orders." },
-  reports: { title: "Reports", description: "Download authenticated CSV exports from MongoDB." },
-  settings: { title: "Settings", description: "Backend health, database status, and security." },
+  visits: {
+    eyebrow: "FIELD ACTIVITY",
+    title: "Clinic visits",
+    description: "Manual outlet and clinic visit records submitted by field reps.",
+  },
+  orders: {
+    eyebrow: "FIELD ACTIVITY",
+    title: "Orders",
+    description: "Search, filter, and review submitted field orders.",
+  },
+  reports: {
+    eyebrow: "EXPORTS",
+    title: "Reports",
+    description: "Download authenticated CSV exports from MongoDB.",
+  },
+  distributors: {
+    eyebrow: "WORKSPACE",
+    title: "Distributors",
+    description: "Manage distributor coverage and WhatsApp contact details.",
+  },
+  settings: {
+    eyebrow: "WORKSPACE",
+    title: "Settings",
+    description: "Workspace preferences, backend health, and security.",
+  },
 };
 
 function ActiveGpsHeaderPill({ onOpen }: { onOpen: () => void }) {
@@ -193,6 +234,7 @@ export function BrivetDemo() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [employeeTab, setEmployeeTab] = useState<EmployeeTab>("home");
   const [adminTab, setAdminTab] = useState<AdminTab>("dashboard");
+  const [journeyEmployeeId, setJourneyEmployeeId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const [demoState, setDemoState] = useState<DemoState | null>(null);
@@ -222,7 +264,10 @@ export function BrivetDemo() {
 
   // Admin Team form state
   const [newName, setNewName] = useState("");
+  const [newEmployeeCode, setNewEmployeeCode] = useState("");
   const [newEmail, setNewEmail] = useState("");
+  const [newPhone, setNewPhone] = useState("");
+  const [newDistributor, setNewDistributor] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newRole, setNewRole] = useState<"employee" | "admin" | "manager">("employee");
   const [newTerritory, setNewTerritory] = useState("");
@@ -584,39 +629,46 @@ export function BrivetDemo() {
     showToast(`${res.data.orderNumber} marked ${status}.`, "ok");
   };
 
-  const handleAddTeamMember = async (e: React.FormEvent) => {
+  const handleAddTeamMember = async (e: React.FormEvent): Promise<boolean> => {
     e.preventDefault();
     setTeamError(null);
     if (newName.trim().length < 2) {
       setTeamError("Enter the team member's full name.");
-      return;
+      return false;
     }
     if (!newEmail.includes("@")) {
       setTeamError("Enter a valid email address.");
-      return;
+      return false;
     }
     if (newPassword && newPassword.length < 8) {
       setTeamError("Password must be at least 8 characters (or leave blank for OTP-only).");
-      return;
+      return false;
     }
     const res = await postTeamMember({
       name: newName.trim(),
       email: newEmail.trim(),
       role: newRole,
       territoryLabel: newTerritory.trim() || "Assigned Zone",
+      ...(newEmployeeCode.trim() ? { employeeCode: newEmployeeCode.trim() } : {}),
+      ...(newPhone.trim() ? { phone: newPhone.trim() } : {}),
+      ...(newDistributor.trim() ? { assignedDistributor: newDistributor.trim() } : {}),
       ...(newPassword ? { password: newPassword } : {}),
     });
     if (!res.ok) {
       setTeamError(res.message);
-      return;
+      return false;
     }
     setNewName("");
+    setNewEmployeeCode("");
     setNewEmail("");
+    setNewPhone("");
+    setNewDistributor("");
     setNewPassword("");
     setNewRole("employee");
     setNewTerritory("");
     await loadData();
     showToast(`Added ${res.data.name} (${res.data.role}).`, "ok");
+    return true;
   };
 
   const handleToggleUserStatus = async (userId: string, current: "Active" | "Inactive") => {
@@ -634,39 +686,38 @@ export function BrivetDemo() {
     showToast(`${res.data.name} role changed to ${role}.`, "ok");
   };
 
+  const handleAddDistributor = async (payload: {
+    name: string;
+    code?: string;
+    contactName?: string;
+    coverage: string;
+    phone: string;
+    whatsappStatus: "Verified" | "Pending";
+  }): Promise<{ ok: true } | { ok: false; message: string }> => {
+    const res = await postDistributor(payload);
+    if (!res.ok) return { ok: false, message: res.message };
+    await loadData();
+    showToast(`Added distributor ${res.data.name}.`, "ok");
+    return { ok: true };
+  };
+
+  const handleToggleDistributorWhatsapp = async (
+    distributorId: string,
+    current: "Verified" | "Pending",
+  ) => {
+    const next = current === "Verified" ? "Pending" : "Verified";
+    const res = await patchDistributorWhatsappStatus(distributorId, next);
+    if (!res.ok) return showToast(res.message, "err");
+    await loadData();
+    showToast(`${res.data.name} WhatsApp marked ${next}.`, "ok");
+  };
+
   const handleLogout = async () => {
     await logoutSession();
     setSession(null);
     setDemoState(null);
     setQueue([]);
   };
-
-  const filteredOrders = useMemo(() => {
-    if (!demoState) return [];
-    const q = searchQuery.trim().toLowerCase();
-    return demoState.orders.filter((order) => {
-      if (orderFilter !== "ALL" && order.status !== orderFilter) return false;
-      if (!q) return true;
-      return (
-        order.orderNumber.toLowerCase().includes(q) ||
-        order.outletName.toLowerCase().includes(q) ||
-        order.userName.toLowerCase().includes(q)
-      );
-    });
-  }, [demoState, orderFilter, searchQuery]);
-
-  const kpis = useMemo(() => {
-    if (!demoState)
-      return { activeUsers: 0, onDuty: 0, visits: 0, orderValue: 0, pendingOrders: 0 };
-    return {
-      activeUsers: demoState.users.filter((u) => u.role === "employee" && u.status === "Active")
-        .length,
-      onDuty: demoState.attendance.filter((a) => a.checkOutAt === null).length,
-      visits: demoState.visits.length,
-      orderValue: demoState.orders.reduce((sum, o) => sum + o.totalAmount, 0),
-      pendingOrders: demoState.orders.filter((o) => o.status === "Pending").length,
-    };
-  }, [demoState]);
 
   if (!authReady) {
     return (
@@ -1330,28 +1381,32 @@ export function BrivetDemo() {
             </nav>
           </div>
         ) : demoState ? (
-          /* ================= ADMIN VIEW (shadcn Sidebar-07 Layout) ================= */
-          <div className="flex min-h-screen w-full bg-zinc-50/40">
+          /* ================= ADMIN VIEW (Figma Navy Sidebar Layout) ================= */
+          <div className="flex min-h-screen w-full bg-[#F7F9FC]">
             {/* Desktop Sidebar */}
-            <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r bg-zinc-50/80 lg:flex">
-              <div className="flex h-14 items-center gap-2.5 border-b px-4">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-zinc-900 text-white">
-                  <Command className="h-3.5 w-3.5" />
+            <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col bg-[#142E43] text-white lg:flex">
+              <div className="flex h-16 items-center gap-2.5 border-b border-white/10 px-4">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[#F28C28] text-white shadow-sm">
+                  <Command className="h-4 w-4" />
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-semibold tracking-tight">Brivet</span>
-                    <Badge variant="secondary" className="h-4 px-1.5 text-[10px] capitalize">
+                    <span className="font-[family-name:var(--font-manrope)] text-sm font-bold tracking-tight text-white">
+                      BRIVET
+                    </span>
+                    <Badge className="h-4 rounded-full border-0 bg-white/15 px-1.5 text-[10px] font-medium capitalize text-white hover:bg-white/20">
                       {session.user.role}
                     </Badge>
                   </div>
-                  <p className="truncate text-[11px] text-muted-foreground">Field Operations</p>
+                  <p className="truncate text-[11px] text-white/60">Field Operations</p>
                 </div>
               </div>
 
               <div className="flex-1 overflow-y-auto px-3 py-4">
-                <p className="mb-2 px-2 text-[11px] font-medium text-muted-foreground">Workspace</p>
-                <nav className="space-y-0.5" aria-label="Admin sidebar">
+                <p className="mb-2 px-2.5 text-[10px] font-semibold tracking-wider text-white/45 uppercase">
+                  Workspace
+                </p>
+                <nav className="space-y-1" aria-label="Admin sidebar">
                   {ADMIN_TABS.map(({ id, label, icon: Icon }) => {
                     const active = adminTab === id;
                     return (
@@ -1360,33 +1415,36 @@ export function BrivetDemo() {
                         type="button"
                         onClick={() => setAdminTab(id)}
                         className={cn(
-                          "flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-sm font-medium transition-colors cursor-pointer",
+                          "flex h-10 w-full items-center gap-2.5 rounded-[10px] px-3 text-sm font-medium transition-colors cursor-pointer",
                           active
-                            ? "bg-zinc-200/75 text-zinc-950"
-                            : "text-zinc-600 hover:bg-zinc-200/45 hover:text-zinc-950",
+                            ? "bg-white/12 text-white shadow-xs ring-1 ring-white/10"
+                            : "text-white/70 hover:bg-white/6 hover:text-white",
                         )}
                       >
                         <Icon
-                          className={cn("h-4 w-4", active ? "text-zinc-950" : "text-zinc-500")}
+                          className={cn("h-4 w-4", active ? "text-[#F28C28]" : "text-white/60")}
                           aria-hidden="true"
                         />
                         <span>{label}</span>
+                        {active && (
+                          <span className="ml-auto h-1.5 w-1.5 rounded-full bg-[#F28C28]" />
+                        )}
                       </button>
                     );
                   })}
                 </nav>
               </div>
 
-              <div className="border-t p-3">
-                <div className="flex items-center gap-2.5 rounded-md px-2 py-1.5">
+              <div className="border-t border-white/10 p-3">
+                <div className="flex items-center gap-2.5 rounded-[10px] bg-white/6 px-2.5 py-2">
                   <Avatar className="h-8 w-8">
-                    <AvatarFallback>{getInitials(session.user.name)}</AvatarFallback>
+                    <AvatarFallback className="bg-[#F28C28] text-xs font-semibold text-white">
+                      {getInitials(session.user.name)}
+                    </AvatarFallback>
                   </Avatar>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-medium">{session.user.name}</p>
-                    <p className="truncate text-[11px] text-muted-foreground">
-                      {session.user.email}
-                    </p>
+                    <p className="truncate text-xs font-medium text-white">{session.user.name}</p>
+                    <p className="truncate text-[11px] text-white/60">{session.user.email}</p>
                   </div>
                 </div>
               </div>
@@ -1396,16 +1454,16 @@ export function BrivetDemo() {
             {drawerOpen && (
               <div className="fixed inset-0 z-40 flex lg:hidden">
                 <div
-                  className="fixed inset-0 bg-zinc-950/40 backdrop-blur-[1px]"
+                  className="fixed inset-0 bg-[#142E43]/50 backdrop-blur-[1px]"
                   onClick={() => setDrawerOpen(false)}
                 />
-                <aside className="relative z-50 flex w-64 flex-col border-r bg-background shadow-xl">
-                  <div className="flex h-14 items-center justify-between border-b px-4 pt-[env(safe-area-inset-top)]">
-                    <div className="flex items-center gap-2 font-semibold text-sm">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-900 text-white">
+                <aside className="relative z-50 flex w-64 flex-col bg-[#142E43] text-white shadow-xl">
+                  <div className="flex h-14 items-center justify-between border-b border-white/10 px-4 pt-[env(safe-area-inset-top)]">
+                    <div className="flex items-center gap-2 text-sm font-bold font-[family-name:var(--font-manrope)]">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-[10px] bg-[#F28C28] text-white">
                         <Command className="h-3.5 w-3.5" />
                       </span>
-                      Brivet Admin
+                      BRIVET Admin
                     </div>
                     <Button
                       type="button"
@@ -1413,11 +1471,12 @@ export function BrivetDemo() {
                       size="icon"
                       aria-label="Close menu"
                       onClick={() => setDrawerOpen(false)}
+                      className="text-white/80 hover:bg-white/10 hover:text-white"
                     >
                       <X />
                     </Button>
                   </div>
-                  <nav className="flex-1 space-y-0.5 p-3">
+                  <nav className="flex-1 space-y-1 p-3">
                     {ADMIN_TABS.map(({ id, label, icon: Icon }) => {
                       const active = adminTab === id;
                       return (
@@ -1429,13 +1488,15 @@ export function BrivetDemo() {
                             setDrawerOpen(false);
                           }}
                           className={cn(
-                            "flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-sm font-medium transition-colors cursor-pointer",
+                            "flex h-10 w-full items-center gap-2.5 rounded-[10px] px-3 text-sm font-medium transition-colors cursor-pointer",
                             active
-                              ? "bg-zinc-200/75 text-zinc-950"
-                              : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950",
+                              ? "bg-white/12 text-white"
+                              : "text-white/70 hover:bg-white/6 hover:text-white",
                           )}
                         >
-                          <Icon className="h-4 w-4" />
+                          <Icon
+                            className={cn("h-4 w-4", active ? "text-[#F28C28]" : "text-white/60")}
+                          />
                           <span>{label}</span>
                         </button>
                       );
@@ -1470,538 +1531,124 @@ export function BrivetDemo() {
                 {offlineBanner}
               </header>
 
-              <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 p-4 sm:p-6 lg:p-8">
-                {/* Page Header */}
-                <div className="flex flex-wrap items-center justify-between gap-4">
+              <main className="w-full flex-1 space-y-6 p-4 sm:p-6 lg:p-8">
+                {/* Page Header (Figma Anatomy) */}
+                <div className="flex flex-wrap items-end justify-between gap-4">
                   <div className="space-y-1">
-                    <h1 className="text-2xl font-semibold tracking-tight">
+                    <p className="text-[11px] font-semibold tracking-wider text-[#53697D] uppercase">
+                      {ADMIN_TITLES[adminTab].eyebrow}
+                    </p>
+                    <h1 className="font-[family-name:var(--font-manrope)] text-2xl font-bold tracking-tight text-[#142E43] sm:text-[28px]">
                       {ADMIN_TITLES[adminTab].title}
                     </h1>
-                    <p className="text-sm text-muted-foreground">
-                      {ADMIN_TITLES[adminTab].description}
-                    </p>
+                    <p className="text-sm text-[#53697D]">{ADMIN_TITLES[adminTab].description}</p>
                   </div>
-                  {adminTab === "dashboard" && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void loadData()}
-                    >
-                      <RefreshCw /> Refresh
-                    </Button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex h-9 items-center rounded-[10px] border border-[#DFE7EF] bg-white px-3 text-xs font-medium text-[#53697D] shadow-[0_1px_2px_rgba(20,46,67,0.03)]">
+                      {new Date().toLocaleDateString("en-IN", {
+                        weekday: "short",
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                      })}
+                    </span>
+                    {adminTab === "dashboard" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-9"
+                        onClick={() => void loadData()}
+                      >
+                        <RefreshCw /> Refresh
+                      </Button>
+                    )}
+                  </div>
                 </div>
 
                 {adminTab === "dashboard" && (
-                  <div className="space-y-6">
-                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                      <Card>
-                        <CardHeader className="pb-2">
-                          <CardDescription className="text-xs font-medium">
-                            Active Field Users
-                          </CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                          <div className="text-2xl font-semibold tracking-tight tabular-nums">
-                            {kpis.activeUsers}
-                          </div>
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            Across {demoState.users.length} total accounts
-                          </p>
-                        </CardContent>
-                      </Card>
-                      <Card>
-                        <CardHeader className="pb-2">
-                          <CardDescription className="text-xs font-medium">
-                            On Duty Right Now
-                          </CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                          <div className="text-2xl font-semibold tracking-tight text-emerald-700 tabular-nums">
-                            {kpis.onDuty}
-                          </div>
-                          <p className="mt-1 text-xs text-muted-foreground">Active open shifts</p>
-                        </CardContent>
-                      </Card>
-                      <Card>
-                        <CardHeader className="pb-2">
-                          <CardDescription className="text-xs font-medium">
-                            Visits Logged
-                          </CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                          <div className="text-2xl font-semibold tracking-tight tabular-nums">
-                            {kpis.visits}
-                          </div>
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            Manual outlet check-ins
-                          </p>
-                        </CardContent>
-                      </Card>
-                      <Card>
-                        <CardHeader className="pb-2">
-                          <CardDescription className="text-xs font-medium">
-                            Total Order Value
-                          </CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                          <div className="text-2xl font-semibold tracking-tight tabular-nums">
-                            {formatInr(kpis.orderValue)}
-                          </div>
-                          <p className="mt-1 text-xs text-amber-700">
-                            {kpis.pendingOrders} pending review
-                          </p>
-                        </CardContent>
-                      </Card>
-                    </div>
-
-                    <Card>
-                      <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
-                        <div className="flex items-center gap-3">
-                          <span className="flex h-10 w-10 items-center justify-center rounded-lg border bg-muted/60 text-foreground">
-                            <Route className="h-5 w-5" />
-                          </span>
-                          <div>
-                            <h2 className="text-sm font-semibold">End-to-End Employee Journey</h2>
-                            <p className="text-xs text-muted-foreground">
-                              {demoState.locations.length} GPS point(s) synced across{" "}
-                              {new Set(demoState.locations.map((l) => l.userId)).size} employee(s)
-                            </p>
-                          </div>
-                        </div>
-                        <Button type="button" size="sm" onClick={() => setAdminTab("journey")}>
-                          <Route /> Open Full Journey
-                        </Button>
-                      </CardContent>
-                    </Card>
-
-                    <Card>
-                      <CardHeader>
-                        <CardTitle className="text-base">Recent Activity</CardTitle>
-                        <CardDescription className="text-xs">
-                          Latest audited actions across your workspace.
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent className="divide-y">
-                        {demoState.auditLogs.slice(0, 8).map((log) => (
-                          <div
-                            key={log.id}
-                            className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm first:pt-0 last:pb-0"
-                          >
-                            <div className="text-muted-foreground">
-                              <span className="font-medium text-foreground">{log.actorName}</span>{" "}
-                              {log.action.toLowerCase()}{" "}
-                              <span className="font-medium text-foreground">{log.target}</span>
-                            </div>
-                            <span className="text-xs text-muted-foreground tabular-nums">
-                              {formatDateTime(log.createdAt)}
-                            </span>
-                          </div>
-                        ))}
-                      </CardContent>
-                    </Card>
-                  </div>
+                  <AdminDashboardOverview
+                    demoState={demoState}
+                    onNavigate={setAdminTab}
+                    onReviewOrder={handleOrderReview}
+                  />
                 )}
 
                 {adminTab === "journey" && (
-                  <AdminJourneyView demoState={demoState} onRefresh={loadData} />
+                  <AdminJourneyView
+                    demoState={demoState}
+                    onRefresh={loadData}
+                    initialEmployeeId={journeyEmployeeId}
+                  />
                 )}
 
                 {adminTab === "team" && (
-                  <div className="space-y-6">
-                    <Card>
-                      <CardHeader className="pb-4">
-                        <CardTitle className="text-base">Add Team Member</CardTitle>
-                        <CardDescription className="text-xs">
-                          Create an employee, manager, or admin account in MongoDB.
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent>
-                        <form
-                          onSubmit={(e) => void handleAddTeamMember(e)}
-                          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-                        >
-                          <div className="grid gap-1.5">
-                            <Label htmlFor="team-name">Full name</Label>
-                            <Input
-                              id="team-name"
-                              value={newName}
-                              onChange={(e) => setNewName(e.target.value)}
-                              placeholder="Aarav Mehta"
-                            />
-                          </div>
-                          <div className="grid gap-1.5">
-                            <Label htmlFor="team-email">Email</Label>
-                            <Input
-                              id="team-email"
-                              type="email"
-                              value={newEmail}
-                              onChange={(e) => setNewEmail(e.target.value)}
-                              placeholder="name@brivet.com"
-                            />
-                          </div>
-                          <div className="grid gap-1.5">
-                            <Label htmlFor="team-role">Role</Label>
-                            <Select
-                              value={newRole}
-                              onValueChange={(value) =>
-                                setNewRole(value as "employee" | "admin" | "manager")
-                              }
-                            >
-                              <SelectTrigger id="team-role">
-                                <SelectValue placeholder="Select role" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="employee">Employee</SelectItem>
-                                <SelectItem value="admin">Admin</SelectItem>
-                                <SelectItem value="manager">Manager (reserved)</SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </div>
-                          <div className="grid gap-1.5">
-                            <Label htmlFor="team-password">Initial password</Label>
-                            <Input
-                              id="team-password"
-                              type="password"
-                              value={newPassword}
-                              onChange={(e) => setNewPassword(e.target.value)}
-                              placeholder="Optional (min 8 chars)"
-                            />
-                          </div>
-                          <div className="grid gap-1.5">
-                            <Label htmlFor="team-zone">Zone label</Label>
-                            <Input
-                              id="team-zone"
-                              value={newTerritory}
-                              onChange={(e) => setNewTerritory(e.target.value)}
-                              placeholder="Optional territory"
-                            />
-                          </div>
-                          <div className="flex items-end">
-                            <Button type="submit" className="w-full">
-                              <Plus /> Add Member
-                            </Button>
-                          </div>
-                          {teamError && (
-                            <p className="text-xs font-medium text-red-700 sm:col-span-2 lg:col-span-3">
-                              {teamError}
-                            </p>
-                          )}
-                        </form>
-                      </CardContent>
-                    </Card>
-
-                    <Card className="overflow-hidden">
-                      <Table>
-                        <TableHeader>
-                          <TableRow className="bg-muted/40 hover:bg-muted/40">
-                            <TableHead>Member</TableHead>
-                            <TableHead>Email</TableHead>
-                            <TableHead>Role</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead className="text-right">Action</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {demoState.users.map((u) => (
-                            <TableRow key={u.id}>
-                              <TableCell>
-                                <div className="flex items-center gap-2.5">
-                                  <Avatar className="h-8 w-8">
-                                    <AvatarFallback>{getInitials(u.name)}</AvatarFallback>
-                                  </Avatar>
-                                  <span className="font-medium text-foreground">{u.name}</span>
-                                </div>
-                              </TableCell>
-                              <TableCell className="text-muted-foreground">{u.email}</TableCell>
-                              <TableCell>
-                                {u.id === session.user.id ? (
-                                  <Badge variant="secondary" className="capitalize">
-                                    {u.role}
-                                  </Badge>
-                                ) : (
-                                  <Select
-                                    value={u.role}
-                                    onValueChange={(value) =>
-                                      void handleChangeUserRole(
-                                        u.id,
-                                        value as "employee" | "admin" | "manager",
-                                      )
-                                    }
-                                  >
-                                    <SelectTrigger
-                                      aria-label={`Change role for ${u.name}`}
-                                      className="h-8 w-[124px] text-xs capitalize"
-                                    >
-                                      <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      <SelectItem value="employee">Employee</SelectItem>
-                                      <SelectItem value="admin">Admin</SelectItem>
-                                      <SelectItem value="manager">Manager</SelectItem>
-                                    </SelectContent>
-                                  </Select>
-                                )}
-                              </TableCell>
-                              <TableCell>
-                                <StatusBadge status={u.status} />
-                              </TableCell>
-                              <TableCell className="text-right">
-                                {u.id !== session.user.id && (
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => void handleToggleUserStatus(u.id, u.status)}
-                                  >
-                                    {u.status === "Active" ? "Deactivate" : "Activate"}
-                                  </Button>
-                                )}
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </Card>
-                  </div>
+                  <AdminTeamSection
+                    demoState={demoState}
+                    currentUserId={session.user.id}
+                    newName={newName}
+                    newEmployeeCode={newEmployeeCode}
+                    newEmail={newEmail}
+                    newPhone={newPhone}
+                    newDistributor={newDistributor}
+                    newPassword={newPassword}
+                    newRole={newRole}
+                    newTerritory={newTerritory}
+                    teamError={teamError}
+                    onNewNameChange={setNewName}
+                    onNewEmployeeCodeChange={setNewEmployeeCode}
+                    onNewEmailChange={setNewEmail}
+                    onNewPhoneChange={setNewPhone}
+                    onNewDistributorChange={setNewDistributor}
+                    onNewPasswordChange={setNewPassword}
+                    onNewRoleChange={setNewRole}
+                    onNewTerritoryChange={setNewTerritory}
+                    onAddTeamMember={handleAddTeamMember}
+                    onChangeUserRole={handleChangeUserRole}
+                    onToggleUserStatus={handleToggleUserStatus}
+                    onViewLocation={(userId) => {
+                      setJourneyEmployeeId(userId);
+                      setAdminTab("journey");
+                    }}
+                  />
                 )}
 
-                {adminTab === "attendance" && (
-                  <Card className="overflow-hidden">
-                    <Table>
-                      <TableHeader>
-                        <TableRow className="bg-muted/40 hover:bg-muted/40">
-                          <TableHead>Date</TableHead>
-                          <TableHead>Employee</TableHead>
-                          <TableHead>Check In</TableHead>
-                          <TableHead>Check Out</TableHead>
-                          <TableHead>Location</TableHead>
-                          <TableHead>Status</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {demoState.attendance.map((a) => (
-                          <TableRow key={a.id}>
-                            <TableCell className="tabular-nums">{a.date}</TableCell>
-                            <TableCell className="font-medium">{a.userName}</TableCell>
-                            <TableCell className="tabular-nums">
-                              {formatTime(a.checkInAt)}
-                            </TableCell>
-                            <TableCell className="tabular-nums">
-                              {a.checkOutAt ? formatTime(a.checkOutAt) : "—"}
-                            </TableCell>
-                            <TableCell>
-                              <StatusBadge status="Starter gated" />
-                            </TableCell>
-                            <TableCell>
-                              <StatusBadge status={a.checkOutAt ? "Completed" : "On Duty"} />
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                        {demoState.attendance.length === 0 && (
-                          <TableRow>
-                            <TableCell
-                              colSpan={6}
-                              className="py-10 text-center text-sm text-muted-foreground"
-                            >
-                              No attendance records yet.
-                            </TableCell>
-                          </TableRow>
-                        )}
-                      </TableBody>
-                    </Table>
-                  </Card>
-                )}
+                {adminTab === "attendance" && <AdminAttendanceSection demoState={demoState} />}
 
-                {adminTab === "visits" && (
-                  <Card className="overflow-hidden">
-                    <Table>
-                      <TableHeader>
-                        <TableRow className="bg-muted/40 hover:bg-muted/40">
-                          <TableHead>When</TableHead>
-                          <TableHead>Employee</TableHead>
-                          <TableHead>Outlet</TableHead>
-                          <TableHead>Contact</TableHead>
-                          <TableHead>Outcome</TableHead>
-                          <TableHead>Sync</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {demoState.visits.map((v) => (
-                          <TableRow key={v.id}>
-                            <TableCell className="text-muted-foreground tabular-nums">
-                              {formatDateTime(v.visitedAt)}
-                            </TableCell>
-                            <TableCell className="font-medium">{v.userName}</TableCell>
-                            <TableCell className="font-medium">{v.outletName}</TableCell>
-                            <TableCell className="text-muted-foreground">{v.contactName}</TableCell>
-                            <TableCell className="text-muted-foreground">{v.outcome}</TableCell>
-                            <TableCell>
-                              <StatusBadge status={v.syncStatus} />
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                        {demoState.visits.length === 0 && (
-                          <TableRow>
-                            <TableCell
-                              colSpan={6}
-                              className="py-10 text-center text-sm text-muted-foreground"
-                            >
-                              No visits logged yet.
-                            </TableCell>
-                          </TableRow>
-                        )}
-                      </TableBody>
-                    </Table>
-                  </Card>
-                )}
+                {adminTab === "visits" && <AdminVisitsSection demoState={demoState} />}
 
                 {adminTab === "orders" && (
-                  <div className="space-y-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="relative min-w-[220px] flex-1 max-w-sm">
-                        <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-muted-foreground" />
-                        <Input
-                          value={searchQuery}
-                          onChange={(e) => setSearchQuery(e.target.value)}
-                          placeholder="Search outlet, employee, or ID..."
-                          className="pl-9"
-                        />
-                      </div>
-                      <Select
-                        value={orderFilter}
-                        onValueChange={(value) =>
-                          setOrderFilter(value as "ALL" | "Pending" | "Approved" | "Rejected")
-                        }
-                      >
-                        <SelectTrigger className="w-[150px]">
-                          <SelectValue placeholder="All Statuses" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="ALL">All Statuses</SelectItem>
-                          <SelectItem value="Pending">Pending</SelectItem>
-                          <SelectItem value="Approved">Approved</SelectItem>
-                          <SelectItem value="Rejected">Rejected</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <Card className="overflow-hidden">
-                      <Table>
-                        <TableHeader>
-                          <TableRow className="bg-muted/40 hover:bg-muted/40">
-                            <TableHead>Order</TableHead>
-                            <TableHead>Employee</TableHead>
-                            <TableHead>Outlet</TableHead>
-                            <TableHead>Total</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead className="text-right">Review</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {filteredOrders.map((o) => (
-                            <TableRow key={o.id}>
-                              <TableCell className="font-medium tabular-nums">
-                                {o.orderNumber}
-                              </TableCell>
-                              <TableCell className="text-muted-foreground">{o.userName}</TableCell>
-                              <TableCell>{o.outletName}</TableCell>
-                              <TableCell className="font-medium tabular-nums">
-                                {formatInr(o.totalAmount)}
-                              </TableCell>
-                              <TableCell>
-                                <StatusBadge status={o.status} />
-                              </TableCell>
-                              <TableCell className="text-right">
-                                <div className="inline-flex gap-1.5">
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    onClick={() => void handleOrderReview(o.id, "Approved")}
-                                    className="h-7 bg-emerald-600 px-2.5 text-xs hover:bg-emerald-700"
-                                  >
-                                    <Check className="h-3 w-3" /> Approve
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => void handleOrderReview(o.id, "Rejected")}
-                                    className="h-7 border-red-200 px-2.5 text-xs text-red-700 hover:bg-red-50 hover:text-red-800"
-                                  >
-                                    <X className="h-3 w-3" /> Reject
-                                  </Button>
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                          {filteredOrders.length === 0 && (
-                            <TableRow>
-                              <TableCell
-                                colSpan={6}
-                                className="py-10 text-center text-sm text-muted-foreground"
-                              >
-                                No orders match your filters.
-                              </TableCell>
-                            </TableRow>
-                          )}
-                        </TableBody>
-                      </Table>
-                    </Card>
-                  </div>
+                  <AdminOrdersSection
+                    demoState={demoState}
+                    searchQuery={searchQuery}
+                    onSearchQueryChange={setSearchQuery}
+                    orderFilter={orderFilter}
+                    onOrderFilterChange={setOrderFilter}
+                    onReviewOrder={handleOrderReview}
+                  />
                 )}
 
                 {adminTab === "reports" && (
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    {(["attendance", "visits", "orders", "locations"] as const).map((type) => (
-                      <Card key={type} className="group transition-colors hover:border-zinc-400">
-                        <CardHeader className="pb-3">
-                          <CardTitle className="text-base capitalize">{type} Report</CardTitle>
-                          <CardDescription className="text-xs">
-                            Authenticated CSV export with formula protection.
-                          </CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              void downloadReportCsv(type).then((res) => {
-                                if (!res.ok) showToast(res.message, "err");
-                              });
-                            }}
-                            className="w-full"
-                          >
-                            <Download /> Download .csv
-                          </Button>
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </div>
+                  <AdminReportsSection
+                    demoState={demoState}
+                    onDownload={(type) => {
+                      void downloadReportCsv(type).then((res) => {
+                        if (!res.ok) showToast(res.message, "err");
+                      });
+                    }}
+                  />
                 )}
 
-                {adminTab === "settings" && (
-                  <div className="space-y-5">
-                    <BackendStatus />
-
-                    <Card>
-                      <CardHeader>
-                        <CardTitle className="flex items-center gap-2 text-base">
-                          <ShieldCheck className="h-4 w-4 text-zinc-700" />
-                          Database &amp; Auth Status
-                        </CardTitle>
-                        <CardDescription className="leading-relaxed">
-                          Connected to <span className="font-medium text-foreground">MongoDB</span>{" "}
-                          with rotating JWT tokens and server-side RBAC (<code>admin</code>,{" "}
-                          <code>employee</code>, and <code>manager</code> ready). Only email-based
-                          sign-in methods are enabled.
-                        </CardDescription>
-                      </CardHeader>
-                    </Card>
-                  </div>
+                {adminTab === "distributors" && (
+                  <AdminDistributorsSection
+                    demoState={demoState}
+                    onAddDistributor={handleAddDistributor}
+                    onToggleWhatsappStatus={handleToggleDistributorWhatsapp}
+                    onOpenOrders={() => setAdminTab("orders")}
+                  />
                 )}
+
+                {adminTab === "settings" && <AdminSettingsSection demoState={demoState} />}
               </main>
             </div>
           </div>

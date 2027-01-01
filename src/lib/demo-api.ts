@@ -20,6 +20,9 @@ export const demoUserSchema = z.object({
   role: userRoleSchema,
   status: userStatusSchema,
   territoryLabel: z.string(),
+  employeeCode: z.string().optional(),
+  phone: z.string().optional(),
+  assignedDistributor: z.string().optional(),
   createdAt: z.string().optional(),
 });
 
@@ -29,6 +32,20 @@ export const demoProductSchema = z.object({
   name: z.string(),
   unit: z.string(),
   unitPrice: z.number(),
+});
+
+export const distributorWhatsappStatusSchema = z.enum(["Verified", "Pending"]);
+
+export const demoDistributorSchema = z.object({
+  id: z.string(),
+  code: z.string(),
+  name: z.string(),
+  contactName: z.string().default(""),
+  coverage: z.string(),
+  phone: z.string(),
+  whatsappStatus: distributorWhatsappStatusSchema.default("Pending"),
+  status: userStatusSchema.default("Active"),
+  createdAt: z.string().optional(),
 });
 
 export const demoAttendanceSchema = z.object({
@@ -108,6 +125,7 @@ export const demoAuditLogSchema = z.object({
 export const demoStateSchema = z.object({
   users: z.array(demoUserSchema),
   products: z.array(demoProductSchema),
+  distributors: z.array(demoDistributorSchema).default([]),
   attendance: z.array(demoAttendanceSchema),
   visits: z.array(demoVisitSchema),
   orders: z.array(demoOrderSchema),
@@ -125,6 +143,7 @@ export const demoStateSchema = z.object({
 
 export type DemoUser = z.infer<typeof demoUserSchema>;
 export type DemoProduct = z.infer<typeof demoProductSchema>;
+export type DemoDistributor = z.infer<typeof demoDistributorSchema>;
 export type DemoAttendance = z.infer<typeof demoAttendanceSchema>;
 export type DemoVisit = z.infer<typeof demoVisitSchema>;
 export type DemoOrder = z.infer<typeof demoOrderSchema>;
@@ -362,6 +381,9 @@ export function postTeamMember(payload: {
   email: string;
   role: "employee" | "admin" | "manager";
   territoryLabel: string;
+  employeeCode?: string;
+  phone?: string;
+  assignedDistributor?: string;
   password?: string;
 }) {
   return apiRequest<DemoUser>("/api/v1/app/team", {
@@ -382,6 +404,33 @@ export function patchTeamMemberRole(userId: string, role: "employee" | "admin" |
     method: "PATCH",
     body: JSON.stringify({ role }),
   });
+}
+
+export function postDistributor(payload: {
+  name: string;
+  code?: string;
+  contactName?: string;
+  coverage: string;
+  phone: string;
+  whatsappStatus: "Verified" | "Pending";
+}) {
+  return apiRequest<DemoDistributor>("/api/v1/app/distributors", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function patchDistributorWhatsappStatus(
+  distributorId: string,
+  whatsappStatus: "Verified" | "Pending",
+) {
+  return apiRequest<DemoDistributor>(
+    `/api/v1/app/distributors/${encodeURIComponent(distributorId)}/whatsapp`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ whatsappStatus }),
+    },
+  );
 }
 
 export function postLocationPoint(payload: {

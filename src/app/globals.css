@@ -1,26 +1,34 @@
 @import "tailwindcss";
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.141 0.005 285.823);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.141 0.005 285.823);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.141 0.005 285.823);
-  --primary: oklch(0.21 0.006 285.885);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.967 0.001 286.375);
-  --secondary-foreground: oklch(0.21 0.006 285.885);
-  --muted: oklch(0.967 0.001 286.375);
-  --muted-foreground: oklch(0.552 0.016 285.938);
-  --accent: oklch(0.967 0.001 286.375);
-  --accent-foreground: oklch(0.21 0.006 285.885);
+  --brivet-navy: #142e43;
+  --brivet-orange: #f28c28;
+  --brivet-orange-hover: #dd7a19;
+  --brivet-green: #279b70;
+  --brivet-canvas: #f7f9fc;
+  --brivet-surface: #ffffff;
+  --brivet-muted: #53697d;
+
+  --background: #f7f9fc;
+  --foreground: #142e43;
+  --card: #ffffff;
+  --card-foreground: #142e43;
+  --popover: #ffffff;
+  --popover-foreground: #142e43;
+  --primary: #f28c28;
+  --primary-foreground: #ffffff;
+  --secondary: #eef3f8;
+  --secondary-foreground: #142e43;
+  --muted: #eef3f8;
+  --muted-foreground: #53697d;
+  --accent: #eef3f8;
+  --accent-foreground: #142e43;
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.92 0.004 286.32);
-  --input: oklch(0.92 0.004 286.32);
-  --ring: oklch(0.705 0.015 286.067);
-  --radius: 0.5rem;
+  --border: #dfe7ef;
+  --input: #d5e0ea;
+  --ring: #f28c28;
+  --radius: 0.625rem;
 }
 
 @theme inline {
@@ -48,6 +56,11 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-manrope), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --color-navy: #142e43;
+  --color-brand-orange: #f28c28;
+  --color-brand-green: #279b70;
+  --color-canvas: #f7f9fc;
 }
 
 * {
