@@ -1037,7 +1037,7 @@ export function EmployeeVisitFlow({
             <Button
               type="button"
               onClick={goNext}
-              className="min-h-[44px] rounded-[12px] bg-[#142E43] px-5 hover:bg-[#1E3F5B]"
+              className="min-h-[48px] rounded-[12px] bg-[#F28C28] px-5 font-semibold text-white hover:bg-[#DD7A19]"
             >
               Next: {STEP_LABELS[step]?.label}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -1047,7 +1047,7 @@ export function EmployeeVisitFlow({
               type="button"
               onClick={() => void handleFinalize()}
               disabled={submitting || photoProcessing || (includeOrder && !proofPhotoDataUrl)}
-              className="min-h-[44px] rounded-[12px] bg-[#279B70] px-5 hover:bg-[#1E7E5A]"
+              className="min-h-[48px] rounded-[12px] bg-[#F28C28] px-5 font-semibold text-white hover:bg-[#DD7A19]"
             >
               {submitting ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />

@@ -10,6 +10,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { getStoredSession } from "@/lib/auth";
+import { publicEnv } from "@/lib/env";
 import {
   captureOneShotGps,
   isNativeCapacitor,
@@ -20,6 +22,17 @@ import {
   stopForegroundGpsWatch,
   type GpsSnapshot,
 } from "@/lib/location";
+import {
+  flushNativeLocationQueue,
+  getNativeLocationStatus,
+  isAndroidNative,
+  openNativeAppSettings,
+  requestNativeBatteryExemption,
+  startNativeLocationService,
+  stopNativeLocationService,
+  updateNativeLocationToken,
+  type NativeLocationStatus,
+} from "@/lib/native-location";
 
 const GPS_STORAGE_KEY = "brivet_last_gps_snapshot_v1";
 const BG_TRACKING_FLAG_KEY = "brivet_bg_tracking_active_v1";
@@ -56,12 +69,16 @@ interface GpsTrackerContextValue {
   startingBg: boolean;
   error: string | null;
   isNative: boolean;
+  isAndroid: boolean;
+  nativeStatus: NativeLocationStatus | null;
   syncState: GpsSyncState;
   syncMessage: string | null;
   isTrackingActive: boolean;
   captureOnce: () => Promise<void>;
   toggleForegroundWatch: () => Promise<void>;
   toggleBackgroundTracking: () => Promise<void>;
+  requestBatteryExemption: () => Promise<void>;
+  flushNativeQueue: () => Promise<void>;
   openLocationSettings: () => Promise<void>;
   clearError: () => void;
 }
@@ -85,6 +102,8 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
   const [startingBg, setStartingBg] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isNative, setIsNative] = useState(false);
+  const [isAndroid, setIsAndroid] = useState(false);
+  const [nativeStatus, setNativeStatus] = useState<NativeLocationStatus | null>(null);
   const [syncState, setSyncState] = useState<GpsSyncState>("idle");
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
@@ -98,8 +117,46 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
     onPointCapturedRef.current = onPointCaptured;
   }, [onPointCaptured]);
 
+  const applyNativeStatus = useCallback((status: NativeLocationStatus | null) => {
+    if (!status) return;
+    setNativeStatus(status);
+    if (status.running) {
+      bgWatcherIdRef.current = "native-service";
+      setBgWatcherId("native-service");
+      setBgTrackingFlag(true);
+    } else if (bgWatcherIdRef.current === "native-service") {
+      bgWatcherIdRef.current = null;
+      setBgWatcherId(null);
+      setBgTrackingFlag(false);
+    }
+    if (typeof status.lastLat === "number" && typeof status.lastLng === "number") {
+      const next: GpsSnapshot = {
+        lat: status.lastLat,
+        lng: status.lastLng,
+        accuracyMeters:
+          typeof status.lastAccuracy === "number" ? Math.round(status.lastAccuracy) : null,
+        capturedAt: status.lastCapturedAt ?? new Date().toISOString(),
+        source: "capacitor-android",
+        mode: "background-service",
+      };
+      setSnapshot(next);
+      latestSnapshotRef.current = next;
+    }
+    if (status.lastError) {
+      setSyncState(status.queuedCount > 0 ? "queued" : "error");
+      setSyncMessage(status.lastError);
+    } else if (status.queuedCount > 0) {
+      setSyncState("queued");
+      setSyncMessage(`${status.queuedCount} point(s) queued natively for upload.`);
+    } else if (status.lastUploadedAt) {
+      setSyncState("synced");
+      setSyncMessage("Synced natively to Admin Journey.");
+    }
+  }, []);
+
   useEffect(() => {
     setIsNative(isNativeCapacitor());
+    setIsAndroid(isAndroidNative());
     try {
       const saved = window.localStorage.getItem(GPS_STORAGE_KEY);
       if (saved) {
@@ -112,7 +169,14 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
     } catch {
       // Ignore invalid saved snapshot.
     }
-  }, []);
+    if (isAndroidNative()) {
+      const session = getStoredSession();
+      if (session?.accessToken) {
+        void updateNativeLocationToken(session.accessToken);
+      }
+      void getNativeLocationStatus().then(applyNativeStatus);
+    }
+  }, [applyNativeStatus]);
 
   const persistAndSync = useCallback(async (next: GpsSnapshot, force = false) => {
     setSnapshot(next);
@@ -148,8 +212,9 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
     }
   }, []);
 
-  // Heartbeat: guarantees 6 saves/minute (360/hour) while tracking is active, even when stationary.
+  // Heartbeat: guarantees 6 saves/minute (360/hour) while JS tracking is active (non-native path).
   useEffect(() => {
+    if (isAndroid) return;
     if (!watchId && !bgWatcherId) return;
     const interval = setInterval(() => {
       const last = latestSnapshotRef.current;
@@ -167,7 +232,16 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
       }
     }, SAVE_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, [watchId, bgWatcherId, persistAndSync]);
+  }, [isAndroid, watchId, bgWatcherId, persistAndSync]);
+
+  // Poll real native Android service status while mounted.
+  useEffect(() => {
+    if (!isAndroid) return;
+    const timer = setInterval(() => {
+      void getNativeLocationStatus().then(applyNativeStatus);
+    }, 5_000);
+    return () => clearInterval(timer);
+  }, [isAndroid, applyNativeStatus]);
 
   const captureOnce = useCallback(async () => {
     if (busy) return;
@@ -219,6 +293,41 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
     if (startingBg) return;
     setError(null);
 
+    if (isAndroidNative()) {
+      if (bgWatcherIdRef.current) {
+        const stopped = await stopNativeLocationService();
+        bgWatcherIdRef.current = null;
+        setBgWatcherId(null);
+        setBgTrackingFlag(false);
+        applyNativeStatus(stopped);
+        return;
+      }
+
+      const session = getStoredSession();
+      if (!session?.accessToken) {
+        setError("Please sign in again before starting background GPS tracking.");
+        return;
+      }
+
+      setStartingBg(true);
+      const res = await startNativeLocationService({
+        apiBaseUrl: publicEnv.apiBaseUrl,
+        accessToken: session.accessToken,
+        intervalMs: SAVE_INTERVAL_MS,
+        notificationTitle: "Brivet Duty Tracking Active",
+        notificationText: "Recording work-hours GPS location in the background.",
+      });
+      setStartingBg(false);
+
+      if (!res.ok) {
+        setError(res.message);
+        return;
+      }
+
+      applyNativeStatus(res.status);
+      return;
+    }
+
     if (bgWatcherIdRef.current) {
       const currentId = bgWatcherIdRef.current;
       bgWatcherIdRef.current = null;
@@ -254,13 +363,16 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
         void persistAndSync({ ...first.snapshot, mode: "background-service" }, true);
       }
     });
-  }, [startingBg, persistAndSync]);
+  }, [applyNativeStatus, startingBg, persistAndSync]);
 
   // Auto-resume native background tracking if Android reloaded the WebView while tracking was on.
-  // Retries briefly because BackgroundGeolocation.addWatcher() rejects with "Service not running."
-  // if called before Android finishes binding the foreground service on app start.
+  // On Android, LocationTrackingService runs natively as START_STICKY, so just sync its status.
   useEffect(() => {
     if (!isNativeCapacitor()) return;
+    if (isAndroidNative()) {
+      void getNativeLocationStatus().then(applyNativeStatus);
+      return;
+    }
     if (bgWatcherIdRef.current || !getBgTrackingFlag()) return;
 
     let cancelled = false;
@@ -306,12 +418,20 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
       cancelled = true;
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [persistAndSync]);
+  }, [applyNativeStatus, persistAndSync]);
 
-  // Sync an immediate point whenever the app returns from background while tracking is active.
+  // Sync an immediate point & flush native queue whenever the app returns from background.
   useEffect(() => {
     const handleVisibility = () => {
       if (document.visibilityState !== "visible") return;
+      if (isAndroidNative()) {
+        const session = getStoredSession();
+        if (session?.accessToken) {
+          void updateNativeLocationToken(session.accessToken);
+        }
+        void flushNativeLocationQueue().then(applyNativeStatus);
+        return;
+      }
       if (!bgWatcherIdRef.current && !watchIdRef.current) return;
       void captureOneShotGps().then((res) => {
         if (res.ok) {
@@ -327,9 +447,23 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
     };
     document.addEventListener("visibilitychange", handleVisibility);
     return () => document.removeEventListener("visibilitychange", handleVisibility);
-  }, [persistAndSync]);
+  }, [applyNativeStatus, persistAndSync]);
+
+  const requestBatteryExemption = useCallback(async () => {
+    const status = await requestNativeBatteryExemption();
+    applyNativeStatus(status);
+  }, [applyNativeStatus]);
+
+  const flushNativeQueue = useCallback(async () => {
+    const status = await flushNativeLocationQueue();
+    applyNativeStatus(status);
+  }, [applyNativeStatus]);
 
   const openLocationSettings = useCallback(async () => {
+    if (isAndroidNative()) {
+      await openNativeAppSettings();
+      return;
+    }
     await openDeviceLocationSettings();
   }, []);
 
@@ -345,12 +479,16 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
       startingBg,
       error,
       isNative,
+      isAndroid,
+      nativeStatus,
       syncState,
       syncMessage,
-      isTrackingActive: Boolean(watchId || bgWatcherId),
+      isTrackingActive: Boolean(watchId || bgWatcherId || nativeStatus?.running),
       captureOnce,
       toggleForegroundWatch,
       toggleBackgroundTracking,
+      requestBatteryExemption,
+      flushNativeQueue,
       openLocationSettings,
       clearError,
     }),
@@ -363,11 +501,15 @@ export function GpsProvider({ children, onPointCaptured }: GpsProviderProps) {
       startingBg,
       error,
       isNative,
+      isAndroid,
+      nativeStatus,
       syncState,
       syncMessage,
       captureOnce,
       toggleForegroundWatch,
       toggleBackgroundTracking,
+      requestBatteryExemption,
+      flushNativeQueue,
       openLocationSettings,
       clearError,
     ],

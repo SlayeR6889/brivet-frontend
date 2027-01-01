@@ -28,12 +28,16 @@ export function GpsTrackerCard() {
     startingBg,
     error,
     isNative,
+    isAndroid,
+    nativeStatus,
     syncState,
     syncMessage,
     isTrackingActive,
     captureOnce,
     toggleForegroundWatch,
     toggleBackgroundTracking,
+    requestBatteryExemption,
+    flushNativeQueue,
     openLocationSettings,
   } = useGpsTracker();
 
@@ -143,44 +147,106 @@ export function GpsTrackerCard() {
           </div>
         )}
 
-        <div className="grid gap-2 sm:grid-cols-2">
+        {isAndroid && nativeStatus && (
+          <div className="space-y-2 rounded-lg border border-[#DFE7EF] bg-[#F7F9FC] p-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-[#142E43]">
+                Native service: {nativeStatus.running ? "Active" : "Stopped"}
+              </span>
+              <span className="font-medium text-[#53697D] tabular-nums">
+                Queued: {nativeStatus.queuedCount}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#53697D]">
+              <span>
+                Last fix:{" "}
+                {nativeStatus.lastCapturedAt ? formatClock(nativeStatus.lastCapturedAt) : "—"}
+              </span>
+              <span>
+                Last upload:{" "}
+                {nativeStatus.lastUploadedAt ? formatClock(nativeStatus.lastUploadedAt) : "—"}
+              </span>
+            </div>
+            {nativeStatus.queuedCount > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void flushNativeQueue()}
+                className="min-h-[40px] w-full text-xs"
+              >
+                Flush {nativeStatus.queuedCount} queued point(s)
+              </Button>
+            )}
+            {!nativeStatus.hasBackgroundPermission && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#F7D7B5] bg-[#FEF3E7] px-2.5 py-2 text-[11px] text-[#B86214]">
+                <span>
+                  Set Location permission to <strong>Allow all the time</strong> for screen-off
+                  tracking.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void openLocationSettings()}
+                  className="cursor-pointer font-semibold underline"
+                >
+                  Open App Settings
+                </button>
+              </div>
+            )}
+            {!nativeStatus.batteryOptimizationIgnored && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void requestBatteryExemption()}
+                className="min-h-[44px] w-full border-[#F7D7B5] bg-white text-xs text-[#B86214] hover:bg-[#FEF3E7]"
+              >
+                Disable Battery Optimization (Unrestricted)
+              </Button>
+            )}
+          </div>
+        )}
+
+        <div className={`grid gap-2 ${isAndroid ? "" : "sm:grid-cols-2"}`}>
           <Button
             type="button"
             disabled={busy}
             onClick={() => void captureOnce()}
-            className="h-10 w-full"
+            className="min-h-[44px] w-full"
           >
             <Crosshair />
             {busy ? "Reading GPS..." : "Capture GPS"}
           </Button>
 
-          <Button
-            type="button"
-            variant={watchId ? "destructive" : "outline"}
-            disabled={startingWatch}
-            onClick={() => void toggleForegroundWatch()}
-            className="h-10 w-full"
-          >
-            {startingWatch ? (
-              "Starting..."
-            ) : watchId ? (
-              <>
-                <Square /> Stop Watch
-              </>
-            ) : (
-              <>
-                <MapPin /> Foreground Watch
-              </>
-            )}
-          </Button>
+          {!isAndroid && (
+            <Button
+              type="button"
+              variant={watchId ? "destructive" : "outline"}
+              disabled={startingWatch}
+              onClick={() => void toggleForegroundWatch()}
+              className="min-h-[44px] w-full"
+            >
+              {startingWatch ? (
+                "Starting..."
+              ) : watchId ? (
+                <>
+                  <Square /> Stop Watch
+                </>
+              ) : (
+                <>
+                  <MapPin /> Foreground Watch
+                </>
+              )}
+            </Button>
+          )}
         </div>
 
         <Button
           type="button"
-          variant={bgWatcherId ? "destructive" : isNative ? "secondary" : "outline"}
+          variant={bgWatcherId ? "destructive" : isNative ? "default" : "outline"}
           disabled={startingBg}
           onClick={() => void toggleBackgroundTracking()}
-          className={`h-10 w-full ${!isNative && !bgWatcherId ? "border-dashed text-muted-foreground" : ""}`}
+          className={`min-h-[44px] w-full ${!isNative && !bgWatcherId ? "border-dashed text-muted-foreground" : ""}`}
         >
           <Shield />
           {startingBg

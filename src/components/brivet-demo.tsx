@@ -6,22 +6,16 @@ import {
   ClipboardList,
   Clock3,
   Command,
-  Home,
   LayoutDashboard,
   Loader2,
   LogOut,
-  MapPinOff,
   Menu,
   Navigation,
-  PackagePlus,
-  Plus,
   RefreshCw,
   Route,
   Settings,
   ShoppingCart,
-  Trash2,
   Truck,
-  User,
   Users,
   Wifi,
   WifiOff,
@@ -38,8 +32,7 @@ import {
   AdminVisitsSection,
 } from "@/components/admin/admin-sections";
 import { AdminJourneyView } from "@/components/admin-journey-view";
-import { BackendStatus } from "@/components/backend-status";
-import { EmployeeVisitFlow } from "@/components/employee-visit-flow";
+import { EmployeeApp } from "@/components/employee/employee-app";
 import { GpsProvider, useGpsTracker, type GpsSyncState } from "@/components/gps-provider";
 import { GpsTrackerCard } from "@/components/gps-tracker-card";
 import { LoginScreen } from "@/components/login-screen";
@@ -48,15 +41,6 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { getStoredSession, logoutSession, type AuthSession } from "@/lib/auth";
 import {
@@ -70,7 +54,6 @@ import {
   postCheckOut,
   postDistributor,
   postLocationPoint,
-  postOrder,
   postSyncBatch,
   postTeamMember,
   type DemoState,
@@ -81,7 +64,6 @@ import type { GpsSnapshot } from "@/lib/location";
 import { cn } from "@/lib/utils";
 
 type ViewMode = "employee" | "admin";
-type EmployeeTab = "home" | "attendance" | "visits" | "orders" | "profile";
 type AdminTab =
   | "dashboard"
   | "journey"
@@ -94,37 +76,6 @@ type AdminTab =
   | "settings";
 
 const QUEUE_STORAGE_KEY = "brivet_starter_offline_queue_v1";
-
-function formatTime(iso: string | null): string {
-  if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  } catch {
-    return iso;
-  }
-}
-
-function formatDateTime(iso: string | null): string {
-  if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleString([], {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return iso;
-  }
-}
-
-function formatInr(amount: number): string {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(amount);
-}
 
 function todayLocalDate(): string {
   const now = new Date();
@@ -139,14 +90,6 @@ function getInitials(name: string): string {
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("");
 }
-
-const EMPLOYEE_TABS: Array<{ id: EmployeeTab; label: string; icon: typeof Home }> = [
-  { id: "home", label: "Home", icon: Home },
-  { id: "attendance", label: "Attendance", icon: Clock3 },
-  { id: "visits", label: "Visits", icon: ClipboardList },
-  { id: "orders", label: "Orders", icon: ShoppingCart },
-  { id: "profile", label: "Profile", icon: User },
-];
 
 const ADMIN_TABS: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -230,7 +173,6 @@ function ActiveGpsHeaderPill({ onOpen }: { onOpen: () => void }) {
 export function BrivetDemo() {
   const [authReady, setAuthReady] = useState(false);
   const [session, setSession] = useState<AuthSession | null>(null);
-  const [employeeTab, setEmployeeTab] = useState<EmployeeTab>("home");
   const [adminTab, setAdminTab] = useState<AdminTab>("dashboard");
   const [journeyEmployeeId, setJourneyEmployeeId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -243,14 +185,6 @@ export function BrivetDemo() {
   const [queue, setQueue] = useState<QueuedOperation[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
-
-  // Order form state
-  const [orderOutlet, setOrderOutlet] = useState("");
-  const [orderNotes, setOrderNotes] = useState("");
-  const [orderLines, setOrderLines] = useState<Array<{ productId: string; quantity: number }>>([
-    { productId: "prd-1", quantity: 2 },
-  ]);
-  const [orderError, setOrderError] = useState<string | null>(null);
 
   // Admin Team form state
   const [newName, setNewName] = useState("");
@@ -332,30 +266,6 @@ export function BrivetDemo() {
       ) ?? null
     );
   }, [demoState, activeEmployee]);
-
-  const employeeVisits = useMemo(
-    () =>
-      demoState && activeEmployee
-        ? demoState.visits.filter((v) => v.userId === activeEmployee.id)
-        : [],
-    [demoState, activeEmployee],
-  );
-
-  const employeeOrders = useMemo(
-    () =>
-      demoState && activeEmployee
-        ? demoState.orders.filter((o) => o.userId === activeEmployee.id)
-        : [],
-    [demoState, activeEmployee],
-  );
-
-  const orderDraftTotal = useMemo(() => {
-    if (!demoState) return 0;
-    return orderLines.reduce((sum, line) => {
-      const p = demoState.products.find((item) => item.id === line.productId);
-      return sum + (p ? p.unitPrice * Math.max(0, line.quantity) : 0);
-    }, 0);
-  }, [demoState, orderLines]);
 
   const handleQueueOp = (op: QueuedOperation) => {
     setQueue((prev) => [...prev, op]);
@@ -470,12 +380,19 @@ export function BrivetDemo() {
     const handleOnline = () => {
       void flushQueue();
     };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void flushQueue();
+      }
+    };
     window.addEventListener("online", handleOnline);
+    document.addEventListener("visibilitychange", handleVisibility);
     const timer = setInterval(() => {
       void flushQueue();
     }, 20_000);
     return () => {
       window.removeEventListener("online", handleOnline);
+      document.removeEventListener("visibilitychange", handleVisibility);
       clearInterval(timer);
     };
   }, [session]);
@@ -515,51 +432,6 @@ export function BrivetDemo() {
       await loadData();
       showToast("Duty ended.", "ok");
     }
-  };
-
-  const handleCreateOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeEmployee) return;
-    setOrderError(null);
-
-    if (orderOutlet.trim().length < 2) {
-      setOrderError("Please enter an outlet name for the order.");
-      return;
-    }
-
-    const cleanLines = orderLines.filter((l) => l.productId && l.quantity > 0);
-    if (cleanLines.length === 0) {
-      setOrderError("Add at least one product line with quantity 1 or more.");
-      return;
-    }
-
-    const payload = {
-      outletName: orderOutlet.trim(),
-      notes: orderNotes.trim(),
-      lines: cleanLines,
-    };
-
-    if (simulateOffline) {
-      handleQueueOp({
-        id: `q-${Date.now()}`,
-        type: "order",
-        label: `Order: ${payload.outletName} (${formatInr(orderDraftTotal)})`,
-        queuedAt: new Date().toISOString(),
-        payload: { ...payload, createdAt: new Date().toISOString() },
-      });
-    } else {
-      const res = await postOrder(payload);
-      if (!res.ok) {
-        setOrderError(res.message);
-        return;
-      }
-      await loadData();
-      showToast(`Order ${res.data.orderNumber} submitted.`, "ok");
-    }
-
-    setOrderOutlet("");
-    setOrderNotes("");
-    setOrderLines([{ productId: demoState?.products[0]?.id ?? "", quantity: 1 }]);
   };
 
   const handleOrderReview = async (orderId: string, status: "Approved" | "Rejected") => {
@@ -743,7 +615,7 @@ export function BrivetDemo() {
       {!isAdmin && (
         <ActiveGpsHeaderPill
           onOpen={() => {
-            setEmployeeTab("home");
+            // Live tracking status is displayed on EmployeeApp Home.
           }}
         />
       )}
@@ -819,477 +691,46 @@ export function BrivetDemo() {
             </Card>
             <GpsTrackerCard />
           </div>
-        ) : demoState && viewMode === "employee" ? (
-          /* ================= EMPLOYEE MOBILE / PWA VIEW ================= */
-          <div className="min-h-screen bg-zinc-50/50">
-            <header className="sticky top-0 z-30 border-b bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur supports-[backdrop-filter]:bg-background/80">
-              <div className="mx-auto flex min-h-14 max-w-2xl items-center justify-between gap-2 px-3.5 py-2 sm:px-4">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-zinc-900 text-white">
-                    <Command className="h-3.5 w-3.5" />
-                  </span>
-                  <span className="truncate text-sm font-semibold tracking-tight">Brivet</span>
-                  <Badge
-                    variant="secondary"
-                    className="hidden text-[11px] capitalize sm:inline-flex"
-                  >
-                    {session.user.role}
-                  </Badge>
-                </div>
-                {headerActions}
-              </div>
-              {offlineBanner}
-            </header>
-
-            <main className="mx-auto max-w-2xl space-y-4 px-3.5 pt-4 pb-[max(6.25rem,calc(5rem+env(safe-area-inset-bottom)))] sm:px-4 sm:pt-5">
-              <div className="flex items-center justify-between gap-3 rounded-lg border bg-background px-3.5 py-3">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <Avatar className="h-9 w-9 shrink-0">
-                    <AvatarFallback>{getInitials(activeEmployee?.name ?? "U")}</AvatarFallback>
-                  </Avatar>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold leading-tight">
-                      {activeEmployee?.name}
-                    </p>
-                    <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                      {activeEmployee?.email}
-                    </p>
-                  </div>
-                </div>
-                <div className="shrink-0">
-                  <StatusBadge status="Active" />
-                </div>
-              </div>
-
-              {employeeTab === "home" && (
-                <div className="space-y-4">
-                  <Card>
-                    <CardHeader className="flex-row items-start justify-between gap-3 space-y-0 pb-3">
-                      <div className="space-y-1">
-                        <CardDescription className="text-xs">
-                          Today&apos;s Duty Status
-                        </CardDescription>
-                        <CardTitle className="text-xl">
-                          {employeeOpenShift ? "You are On Duty" : "You are Off Duty"}
-                        </CardTitle>
-                        <p className="text-xs text-muted-foreground">
-                          {employeeOpenShift
-                            ? `Started at ${formatTime(employeeOpenShift.checkInAt)} · Manual timestamp`
-                            : "Tap Start Duty to record your shift start."}
-                        </p>
-                      </div>
-                      <StatusBadge status={employeeOpenShift ? "On Duty" : "Off Duty"} />
-                    </CardHeader>
-                    <CardContent>
-                      <Button
-                        type="button"
-                        variant={employeeOpenShift ? "destructive" : "default"}
-                        onClick={() => void handleDutyToggle()}
-                        className="h-10 w-full"
-                      >
-                        <Clock3 />
-                        {employeeOpenShift ? "End Duty" : "Start Duty"}
-                      </Button>
-                    </CardContent>
-                  </Card>
-
-                  <GpsTrackerCard />
-
-                  <div className="grid grid-cols-3 gap-3">
-                    <Card>
-                      <CardContent className="p-4">
-                        <p className="text-xs text-muted-foreground">My Visits</p>
-                        <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
-                          {employeeVisits.length}
-                        </p>
-                      </CardContent>
-                    </Card>
-                    <Card>
-                      <CardContent className="p-4">
-                        <p className="text-xs text-muted-foreground">My Orders</p>
-                        <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
-                          {employeeOrders.length}
-                        </p>
-                      </CardContent>
-                    </Card>
-                    <Card>
-                      <CardContent className="p-4">
-                        <p className="text-xs text-muted-foreground">Pending Sync</p>
-                        <p className="mt-1 text-2xl font-semibold tracking-tight text-amber-700 tabular-nums">
-                          {queue.length}
-                        </p>
-                      </CardContent>
-                    </Card>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setEmployeeTab("visits")}
-                      className="h-11 bg-background"
-                    >
-                      <Plus /> Log Visit
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setEmployeeTab("orders")}
-                      className="h-11 bg-background"
-                    >
-                      <PackagePlus /> New Order
-                    </Button>
-                  </div>
-
-                  <div className="flex items-start gap-2.5 rounded-lg border bg-background px-3.5 py-3 text-xs text-muted-foreground">
-                    <MapPinOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    <p>
-                      <span className="font-medium text-foreground">Starter scope:</span> attendance
-                      and visits use manual timestamps. Live GPS above syncs to Admin Journey and
-                      supports background tracking inside the Android APK.
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {employeeTab === "attendance" && (
-                <div className="space-y-4">
-                  <Card>
-                    <CardHeader className="flex-row items-center justify-between space-y-0">
-                      <div className="space-y-1">
-                        <CardTitle className="text-base">Attendance</CardTitle>
-                        <CardDescription className="text-xs">
-                          Manual Start / End Duty timestamps.
-                        </CardDescription>
-                      </div>
-                      <StatusBadge status={employeeOpenShift ? "On Duty" : "Off Duty"} />
-                    </CardHeader>
-                    <CardContent>
-                      <Button
-                        type="button"
-                        variant={employeeOpenShift ? "destructive" : "default"}
-                        onClick={() => void handleDutyToggle()}
-                        className="h-10 w-full"
-                      >
-                        <Clock3 />
-                        {employeeOpenShift ? "End Duty Now" : "Start Duty Now"}
-                      </Button>
-                    </CardContent>
-                  </Card>
-
-                  <Card>
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-sm">Shift History</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-2">
-                      {demoState.attendance
-                        .filter((a) => a.userId === activeEmployee?.id)
-                        .map((row) => (
-                          <div
-                            key={row.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3.5 py-2.5"
-                          >
-                            <div>
-                              <p className="text-sm font-medium">{row.date}</p>
-                              <p className="text-xs text-muted-foreground">
-                                In: {formatTime(row.checkInAt)} · Out:{" "}
-                                {row.checkOutAt ? formatTime(row.checkOutAt) : "Active"}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              <StatusBadge
-                                status={
-                                  row.checkOutAt
-                                    ? "Completed"
-                                    : row.date === todayLocalDate()
-                                      ? "On Duty"
-                                      : "Pending"
-                                }
-                              />
-                              <StatusBadge status={row.syncStatus} />
-                            </div>
-                          </div>
-                        ))}
-                      {demoState.attendance.filter((a) => a.userId === activeEmployee?.id)
-                        .length === 0 && (
-                        <p className="py-6 text-center text-xs text-muted-foreground">
-                          No shifts logged yet.
-                        </p>
-                      )}
-                    </CardContent>
-                  </Card>
-                </div>
-              )}
-
-              {employeeTab === "visits" && (
-                <div className="space-y-4">
-                  <EmployeeVisitFlow
-                    employee={
-                      demoState.users.find((u) => u.id === activeEmployee?.id) ??
-                      (activeEmployee
-                        ? {
-                            id: activeEmployee.id,
-                            name: activeEmployee.name,
-                            email: activeEmployee.email,
-                            role: activeEmployee.role,
-                            status: activeEmployee.status,
-                            territoryLabel: activeEmployee.territoryLabel,
-                          }
-                        : null)
-                    }
-                    products={demoState.products}
-                    distributors={demoState.distributors}
-                    simulateOffline={simulateOffline}
-                    onQueueOffline={(ops) => {
-                      setQueue((prev) => [...prev, ...ops]);
-                      showToast(`Saved offline: ${ops.length} record(s) queued.`, "warn");
-                    }}
-                    onSuccess={async (message) => {
-                      await loadData();
-                      showToast(message, "ok");
-                    }}
-                  />
-
-                  <div className="space-y-2.5">
-                    {employeeVisits.map((visit) => (
-                      <Card key={visit.id}>
-                        <CardContent className="p-4">
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div>
-                              <p className="text-sm font-semibold">{visit.outletName}</p>
-                              <p className="text-xs text-muted-foreground">
-                                {visit.contactName} · {formatDateTime(visit.visitedAt)}
-                              </p>
-                              {visit.licenseNumber && (
-                                <p className="mt-0.5 font-mono text-[11px] text-[#142E43]">
-                                  Lic: {visit.licenseNumber}
-                                </p>
-                              )}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {visit.proofPhotoDataUrl && (
-                                <Badge variant="success" className="text-[10px]">
-                                  Photo proof
-                                </Badge>
-                              )}
-                              <StatusBadge status={visit.syncStatus} />
-                            </div>
-                          </div>
-                          <p className="mt-2 text-xs text-muted-foreground">
-                            <span className="font-medium text-foreground">{visit.outcome}:</span>{" "}
-                            {visit.notes || "No notes added."}
-                          </p>
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {employeeTab === "orders" && (
-                <div className="space-y-4">
-                  <Card>
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-base">Create Order</CardTitle>
-                      <CardDescription className="text-xs">
-                        Add products and submit for admin review.
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                      <form onSubmit={(e) => void handleCreateOrder(e)} className="grid gap-3.5">
-                        {orderError && (
-                          <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
-                            {orderError}
-                          </p>
-                        )}
-                        <div className="grid gap-1.5">
-                          <Label htmlFor="order-outlet">Outlet Name *</Label>
-                          <Input
-                            id="order-outlet"
-                            value={orderOutlet}
-                            onChange={(e) => setOrderOutlet(e.target.value)}
-                            placeholder="e.g., Sunrise Mart"
-                          />
-                        </div>
-
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <Label>Products *</Label>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setOrderLines((prev) => [
-                                  ...prev,
-                                  { productId: demoState.products[0]?.id ?? "prd-1", quantity: 1 },
-                                ])
-                              }
-                              className="text-xs font-medium text-foreground underline-offset-4 hover:underline cursor-pointer"
-                            >
-                              + Add line
-                            </button>
-                          </div>
-
-                          {orderLines.map((line, index) => (
-                            <div key={index} className="flex items-center gap-2">
-                              <div className="min-w-0 flex-1">
-                                <Select
-                                  value={line.productId}
-                                  onValueChange={(value) =>
-                                    setOrderLines((prev) =>
-                                      prev.map((l, i) =>
-                                        i === index ? { ...l, productId: value } : l,
-                                      ),
-                                    )
-                                  }
-                                >
-                                  <SelectTrigger>
-                                    <SelectValue placeholder="Choose product" />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {demoState.products.map((p) => (
-                                      <SelectItem key={p.id} value={p.id}>
-                                        {p.name} ({formatInr(p.unitPrice)})
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                              </div>
-                              <Input
-                                type="number"
-                                min={1}
-                                max={999}
-                                value={line.quantity}
-                                onChange={(e) =>
-                                  setOrderLines((prev) =>
-                                    prev.map((l, i) =>
-                                      i === index
-                                        ? {
-                                            ...l,
-                                            quantity: Math.max(1, Number(e.target.value) || 1),
-                                          }
-                                        : l,
-                                    ),
-                                  )
-                                }
-                                className="w-20 text-center tabular-nums"
-                              />
-                              {orderLines.length > 1 && (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label="Remove product line"
-                                  onClick={() =>
-                                    setOrderLines((prev) => prev.filter((_, i) => i !== index))
-                                  }
-                                  className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
-                                >
-                                  <Trash2 />
-                                </Button>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-
-                        <div className="flex items-center justify-between rounded-lg border bg-muted/40 px-3.5 py-2.5 text-sm">
-                          <span className="text-muted-foreground">Estimated Total</span>
-                          <span className="text-base font-semibold tabular-nums">
-                            {formatInr(orderDraftTotal)}
-                          </span>
-                        </div>
-
-                        <Button type="submit" className="h-10 w-full">
-                          <ShoppingCart />
-                          {simulateOffline ? "Queue Order Offline" : "Submit Order"}
-                        </Button>
-                      </form>
-                    </CardContent>
-                  </Card>
-
-                  <div className="space-y-2.5">
-                    {employeeOrders.map((order) => (
-                      <Card key={order.id}>
-                        <CardContent className="p-4">
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div>
-                              <p className="text-sm font-semibold">
-                                {order.orderNumber} · {order.outletName}
-                              </p>
-                              <p className="text-xs text-muted-foreground">
-                                {order.lines.length} item(s) · {formatDateTime(order.createdAt)}
-                              </p>
-                            </div>
-                            <StatusBadge status={order.status} />
-                          </div>
-                          <p className="mt-2 text-sm font-semibold tabular-nums">
-                            {formatInr(order.totalAmount)}
-                          </p>
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {employeeTab === "profile" && (
-                <div className="space-y-4">
-                  <Card>
-                    <CardContent className="flex items-center justify-between gap-4 p-5">
-                      <div className="flex items-center gap-3">
-                        <Avatar className="h-11 w-11">
-                          <AvatarFallback className="text-sm">
-                            {getInitials(activeEmployee?.name ?? "U")}
-                          </AvatarFallback>
-                        </Avatar>
-                        <div>
-                          <h2 className="text-base font-semibold">{activeEmployee?.name}</h2>
-                          <p className="text-xs text-muted-foreground">{activeEmployee?.email}</p>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            {activeEmployee?.territoryLabel}
-                          </p>
-                        </div>
-                      </div>
-                      <StatusBadge status={activeEmployee?.status ?? "Active"} />
-                    </CardContent>
-                  </Card>
-                  <BackendStatus />
-                </div>
-              )}
-            </main>
-
-            {/* Bottom 5-Tab Navigation */}
-            <nav
-              aria-label="Employee navigation"
-              className="fixed right-0 bottom-0 left-0 z-30 border-t bg-background/95 backdrop-blur pb-[env(safe-area-inset-bottom)] supports-[backdrop-filter]:bg-background/80"
-            >
-              <div className="mx-auto grid max-w-2xl grid-cols-5 px-1">
-                {EMPLOYEE_TABS.map(({ id, label, icon: Icon }) => {
-                  const active = employeeTab === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setEmployeeTab(id)}
-                      className={cn(
-                        "flex min-h-[58px] flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors cursor-pointer",
-                        active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          "flex h-7 w-12 items-center justify-center rounded-full transition-colors",
-                          active && "bg-zinc-900 text-white",
-                        )}
-                      >
-                        <Icon className="h-4 w-4" aria-hidden="true" />
-                      </span>
-                      <span>{label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </nav>
-          </div>
+        ) : demoState && viewMode === "employee" && activeEmployee ? (
+          /* ================= EMPLOYEE MOBILE / PWA VIEW (Figma Matched) ================= */
+          <EmployeeApp
+            demoState={demoState}
+            activeEmployee={
+              demoState.users.find((u) => u.id === activeEmployee.id) ?? {
+                id: activeEmployee.id,
+                name: activeEmployee.name,
+                email: activeEmployee.email,
+                role: activeEmployee.role,
+                status: activeEmployee.status,
+                territoryLabel: activeEmployee.territoryLabel,
+              }
+            }
+            openShift={employeeOpenShift}
+            simulateOffline={simulateOffline}
+            offlineBanner={offlineBanner}
+            queue={queue}
+            onToggleOffline={() => setSimulateOffline((prev) => !prev)}
+            onLogout={() => void handleLogout()}
+            onStartDuty={() => handleDutyToggle()}
+            onEndDuty={() => handleDutyToggle()}
+            onQueueOffline={(ops) => {
+              setQueue((prev) => [...prev, ...ops]);
+              showToast(`Saved offline: ${ops.length} record(s) queued.`, "warn");
+            }}
+            onRefresh={async (message) => {
+              await loadData();
+              showToast(message, "ok");
+            }}
+            headerTrailingSlot={
+              !isAdmin ? (
+                <ActiveGpsHeaderPill
+                  onOpen={() => {
+                    // Tracking status shown directly inside EmployeeApp Home card.
+                  }}
+                />
+              ) : undefined
+            }
+          />
         ) : demoState ? (
           /* ================= ADMIN VIEW (Figma Navy Sidebar Layout) ================= */
           <div className="flex min-h-screen w-full bg-[#F7F9FC]">

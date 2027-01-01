@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { publicEnv } from "./env";
+import { stopNativeLocationService, updateNativeLocationToken } from "./native-location";
 
 export const authRoleSchema = z.enum(["admin", "employee", "manager"]);
 
@@ -172,6 +173,7 @@ export async function refreshStoredSession(): Promise<RefreshResult> {
     }
 
     saveStoredSession(res.data);
+    void updateNativeLocationToken(res.data.accessToken);
     return { session: res.data, definitiveAuthError: false };
   })().finally(() => {
     inFlightRefresh = null;
@@ -183,6 +185,7 @@ export async function refreshStoredSession(): Promise<RefreshResult> {
 export async function logoutSession(): Promise<void> {
   const current = getStoredSession();
   saveStoredSession(null);
+  void stopNativeLocationService();
   try {
     window.localStorage.removeItem("brivet_bg_tracking_active_v1");
   } catch {

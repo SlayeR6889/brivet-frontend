@@ -12,6 +12,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(BrivetLocationPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Keep light status-bar icons on Brivet's dark navy header.
