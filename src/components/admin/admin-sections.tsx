@@ -830,24 +830,30 @@ export function AdminTeamSection({
 }: AdminTeamSectionProps) {
   const [query, setQuery] = useState("");
   const [territoryFilter, setTerritoryFilter] = useState<string>("ALL");
-  const [dutyFilter, setDutyFilter] = useState<"ALL" | "on_duty" | "off_duty">("ALL");
+  const [dutyFilter, setDutyFilter] = useState<"ALL" | "on_duty" | "off_duty" | "inactive">("ALL");
   const [showAddModal, setShowAddModal] = useState(false);
   const [detailUserId, setDetailUserId] = useState<string | null>(null);
   const today = useMemo(() => todayLocalDate(), []);
 
+  // Brivet admins are not employees and must not appear in the Employee directory or KPIs.
+  const employeeUsers = useMemo(
+    () => demoState.users.filter((u) => u.role !== "admin"),
+    [demoState.users],
+  );
+
   const distributorOptions = useMemo(() => {
     const fromDirectory = demoState.distributors.map((d) => d.name.trim()).filter(Boolean);
-    const existing = demoState.users
+    const existing = employeeUsers
       .map((u) => u.assignedDistributor?.trim())
       .filter((v): v is string => Boolean(v));
     const combined = Array.from(new Set([...fromDirectory, ...existing]));
     return combined.length > 0 ? combined : DEFAULT_DISTRIBUTORS;
-  }, [demoState.distributors, demoState.users]);
+  }, [demoState.distributors, employeeUsers]);
 
   const territoryOptions = useMemo(() => {
-    const values = demoState.users.map((u) => u.territoryLabel.trim()).filter(Boolean);
+    const values = employeeUsers.map((u) => u.territoryLabel.trim()).filter(Boolean);
     return Array.from(new Set(values)).sort((a, b) => a.localeCompare(b));
-  }, [demoState.users]);
+  }, [employeeUsers]);
 
   const onDutyUserIds = useMemo(() => {
     const ids = new Set<string>();
@@ -870,7 +876,7 @@ export function AdminTeamSection({
 
   const filteredUsers = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return [...demoState.users]
+    return [...employeeUsers]
       .sort((a, b) =>
         (a.employeeCode || a.email).localeCompare(b.employeeCode || b.email, undefined, {
           numeric: true,
@@ -878,9 +884,10 @@ export function AdminTeamSection({
       )
       .filter((u) => {
         if (territoryFilter !== "ALL" && u.territoryLabel !== territoryFilter) return false;
-        const isOnDuty = onDutyUserIds.has(u.id);
+        const isOnDuty = u.status === "Active" && onDutyUserIds.has(u.id);
         if (dutyFilter === "on_duty" && !isOnDuty) return false;
-        if (dutyFilter === "off_duty" && isOnDuty) return false;
+        if (dutyFilter === "off_duty" && (isOnDuty || u.status === "Inactive")) return false;
+        if (dutyFilter === "inactive" && u.status !== "Inactive") return false;
         if (!q) return true;
         return (
           u.name.toLowerCase().includes(q) ||
@@ -890,15 +897,17 @@ export function AdminTeamSection({
           (u.assignedDistributor ?? "").toLowerCase().includes(q)
         );
       });
-  }, [demoState.users, dutyFilter, onDutyUserIds, query, territoryFilter]);
+  }, [employeeUsers, dutyFilter, onDutyUserIds, query, territoryFilter]);
 
   const detailUser = useMemo(
-    () => (detailUserId ? (demoState.users.find((u) => u.id === detailUserId) ?? null) : null),
-    [demoState.users, detailUserId],
+    () => (detailUserId ? (employeeUsers.find((u) => u.id === detailUserId) ?? null) : null),
+    [employeeUsers, detailUserId],
   );
 
-  const onDutyCount = demoState.users.filter((u) => onDutyUserIds.has(u.id)).length;
-  const offDutyCount = Math.max(0, demoState.users.length - onDutyCount);
+  const onDutyCount = employeeUsers.filter(
+    (u) => u.status === "Active" && onDutyUserIds.has(u.id),
+  ).length;
+  const offDutyCount = Math.max(0, employeeUsers.length - onDutyCount);
   const territoriesCount = territoryOptions.length;
 
   const handleSubmitModal = async (e: React.FormEvent) => {
@@ -914,7 +923,7 @@ export function AdminTeamSection({
           <CardContent className="p-5">
             <p className="text-xs font-medium text-[#53697D]">Total employees</p>
             <p className="mt-1.5 font-[family-name:var(--font-manrope)] text-3xl font-bold text-[#142E43] tabular-nums">
-              {demoState.users.length}
+              {employeeUsers.length}
             </p>
             <p className="mt-1 text-xs text-[#53697D]">
               {territoriesCount} active {territoriesCount === 1 ? "territory" : "territories"}
@@ -978,7 +987,9 @@ export function AdminTeamSection({
             <Label className="text-xs font-semibold text-[#142E43]">Duty status</Label>
             <Select
               value={dutyFilter}
-              onValueChange={(value) => setDutyFilter(value as "ALL" | "on_duty" | "off_duty")}
+              onValueChange={(value) =>
+                setDutyFilter(value as "ALL" | "on_duty" | "off_duty" | "inactive")
+              }
             >
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="All statuses" />
@@ -987,6 +998,7 @@ export function AdminTeamSection({
                 <SelectItem value="ALL">All statuses</SelectItem>
                 <SelectItem value="on_duty">On duty</SelectItem>
                 <SelectItem value="off_duty">Off duty</SelectItem>
+                <SelectItem value="inactive">Inactive</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -1050,9 +1062,13 @@ export function AdminTeamSection({
                   id="modal-emp-id"
                   value={newEmployeeCode}
                   onChange={(e) => onNewEmployeeCodeChange(e.target.value)}
-                  placeholder="BRV-EMP-021"
+                  placeholder="BRV-EMP-021 (must be unique)"
+                  aria-describedby="modal-emp-id-hint"
                   className="h-11 rounded-[12px]"
                 />
+                <p id="modal-emp-id-hint" className="text-[11px] text-[#53697D]">
+                  Optional. If provided, it must be unique across all users.
+                </p>
               </div>
 
               <div className="space-y-1.5">
@@ -1138,7 +1154,6 @@ export function AdminTeamSection({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="employee">Employee</SelectItem>
-                      <SelectItem value="admin">Admin</SelectItem>
                       <SelectItem value="manager">Manager</SelectItem>
                     </SelectContent>
                   </Select>
@@ -1188,8 +1203,8 @@ export function AdminTeamSection({
         <CardHeader className="border-b border-[#DFE7EF] pb-3.5">
           <CardTitle className="text-base">Employees</CardTitle>
           <CardDescription className="text-xs">
-            Showing {filteredUsers.length} of {demoState.users.length} employees · sorted by
-            employee ID
+            Showing {filteredUsers.length} of {employeeUsers.length} employees · sorted by employee
+            ID
           </CardDescription>
         </CardHeader>
         <Table>
@@ -1205,18 +1220,26 @@ export function AdminTeamSection({
           </TableHeader>
           <TableBody>
             {filteredUsers.map((u) => {
-              const isOnDuty = onDutyUserIds.has(u.id);
+              const isInactive = u.status === "Inactive";
+              const isOnDuty = !isInactive && onDutyUserIds.has(u.id);
               const lastGps = lastLocationByUser.get(u.id) ?? null;
               const canViewLocation = u.role === "employee" && (isOnDuty || Boolean(lastGps));
               return (
                 <TableRow
                   key={u.id}
-                  className="cursor-pointer"
+                  className={isInactive ? "cursor-pointer opacity-70" : "cursor-pointer"}
                   onClick={() => setDetailUserId(u.id)}
                 >
                   <TableCell>
                     <div>
-                      <p className="font-semibold text-[#142E43]">{u.name}</p>
+                      <div className="flex items-center gap-2">
+                        <p className="font-semibold text-[#142E43]">{u.name}</p>
+                        {isInactive && (
+                          <span className="inline-flex items-center rounded-full border border-[#F7CFCF] bg-[#FEEFEF] px-2 py-0.5 text-[10px] font-semibold text-[#C03535]">
+                            Inactive
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[11px] text-[#53697D]">{u.employeeCode || u.email}</p>
                     </div>
                   </TableCell>
@@ -1225,12 +1248,14 @@ export function AdminTeamSection({
                   <TableCell>
                     <span
                       className={
-                        isOnDuty
-                          ? "inline-flex items-center rounded-full border border-[#BEE5D6] bg-[#E9F7F1] px-2.5 py-0.5 text-[11px] font-semibold text-[#1E7E5A]"
-                          : "inline-flex items-center rounded-full border border-[#DFE7EF] bg-[#EEF3F8] px-2.5 py-0.5 text-[11px] font-semibold text-[#53697D]"
+                        isInactive
+                          ? "inline-flex items-center rounded-full border border-[#F7CFCF] bg-[#FEEFEF] px-2.5 py-0.5 text-[11px] font-semibold text-[#C03535]"
+                          : isOnDuty
+                            ? "inline-flex items-center rounded-full border border-[#BEE5D6] bg-[#E9F7F1] px-2.5 py-0.5 text-[11px] font-semibold text-[#1E7E5A]"
+                            : "inline-flex items-center rounded-full border border-[#DFE7EF] bg-[#EEF3F8] px-2.5 py-0.5 text-[11px] font-semibold text-[#53697D]"
                       }
                     >
-                      {isOnDuty ? "On duty" : "Off duty"}
+                      {isInactive ? "Inactive" : isOnDuty ? "On duty" : "Off duty"}
                     </span>
                   </TableCell>
                   <TableCell className="text-[#53697D] tabular-nums">
@@ -1241,18 +1266,33 @@ export function AdminTeamSection({
                       e.stopPropagation();
                     }}
                   >
-                    {canViewLocation ? (
-                      <button
-                        type="button"
-                        onClick={() => onViewLocation(u.id)}
-                        className="inline-flex cursor-pointer items-center gap-0.5 text-xs font-semibold text-[#142E43] transition-colors hover:text-[#F28C28]"
-                      >
-                        View location
-                        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    ) : (
-                      <span className="text-xs text-[#53697D]">—</span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {canViewLocation && (
+                        <button
+                          type="button"
+                          onClick={() => onViewLocation(u.id)}
+                          className="inline-flex cursor-pointer items-center gap-0.5 text-xs font-semibold text-[#142E43] transition-colors hover:text-[#F28C28]"
+                        >
+                          View location
+                          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                      {u.id !== currentUserId && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void onToggleUserStatus(u.id, u.status)}
+                          className={
+                            isInactive
+                              ? "h-7 rounded-[8px] border-[#BEE5D6] px-2.5 text-[11px] font-semibold text-[#1E7E5A] hover:bg-[#E9F7F1]"
+                              : "h-7 rounded-[8px] border-[#F7CFCF] px-2.5 text-[11px] font-semibold text-[#C03535] hover:bg-[#FEEFEF]"
+                          }
+                        >
+                          {isInactive ? "Activate" : "Deactivate"}
+                        </Button>
+                      )}
+                    </div>
                   </TableCell>
                 </TableRow>
               );
@@ -1374,7 +1414,6 @@ export function AdminTeamSection({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="employee">Employee</SelectItem>
-                      <SelectItem value="admin">Admin</SelectItem>
                       <SelectItem value="manager">Manager</SelectItem>
                     </SelectContent>
                   </Select>

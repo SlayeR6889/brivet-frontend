@@ -644,12 +644,22 @@ export function BrivetDemo() {
       setTeamError("Password must be at least 8 characters (or leave blank for OTP-only).");
       return false;
     }
+    const trimmedCode = newEmployeeCode.trim();
+    if (trimmedCode) {
+      const duplicate = demoState?.users.find(
+        (u) => (u.employeeCode ?? "").trim().toLowerCase() === trimmedCode.toLowerCase(),
+      );
+      if (duplicate) {
+        setTeamError(`Employee ID "${trimmedCode}" is already assigned to ${duplicate.name}.`);
+        return false;
+      }
+    }
     const res = await postTeamMember({
       name: newName.trim(),
       email: newEmail.trim(),
       role: newRole,
       territoryLabel: newTerritory.trim() || "Assigned Zone",
-      ...(newEmployeeCode.trim() ? { employeeCode: newEmployeeCode.trim() } : {}),
+      ...(trimmedCode ? { employeeCode: trimmedCode } : {}),
       ...(newPhone.trim() ? { phone: newPhone.trim() } : {}),
       ...(newDistributor.trim() ? { assignedDistributor: newDistributor.trim() } : {}),
       ...(newPassword ? { password: newPassword } : {}),
